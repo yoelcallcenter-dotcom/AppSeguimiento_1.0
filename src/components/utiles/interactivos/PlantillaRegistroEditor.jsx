@@ -32,7 +32,7 @@ import {
   plantillaRegistroDeSpeech,
 } from "./interactiveSpeechModel";
 import {
-  CAMPOS_DESTINO_CASO,
+  CAMPOS_DESTINO_TODOS,
   OPERADORES_CONDICION,
   TIPOS_CAMPO,
   usaOpciones,
@@ -360,7 +360,9 @@ export function PlantillaRegistroEditor({ speech, onChange, showToast }) {
                           )
                         }
                         placeholder="No escribir en el caso"
-                        options={CAMPOS_DESTINO_CASO.map((c) => ({
+                        // Release 1.11.5: el selector incluye los destinos que
+                        // sólo sirven para componer la ficha del asistente.
+                        options={CAMPOS_DESTINO_TODOS.map((c) => ({
                           value: c.clave,
                           label: c.etiqueta,
                         }))}

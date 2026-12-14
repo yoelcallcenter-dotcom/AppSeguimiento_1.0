@@ -140,7 +140,17 @@ function mismoPrefijo(listaPrevia, listaNueva) {
  */
 export function computeCaseChanges(prev, next) {
   if (!next) return [];
-  if (!prev) return [{ type: HISTORY_TYPES.CASE_CREATED }];
+  if (!prev) {
+    // Release 1.11.5: la creación manual y la del Asistente de llamadas se
+    // distinguen en el historial mediante `origin` (metadata + descripción).
+    // No cambia el tipo de evento ni rompe historiales existentes.
+    return [
+      {
+        type: HISTORY_TYPES.CASE_CREATED,
+        origin: normalizarValor(next?.origenCreacion),
+      },
+    ];
+  }
 
   const cambios = [];
 
@@ -245,17 +255,25 @@ export function eventsFromChanges(caseId, cambios, { timestamp = nowISO(), sourc
 
   for (const cambio of cambios) {
     switch (cambio.type) {
-      case HISTORY_TYPES.CASE_CREATED:
+      case HISTORY_TYPES.CASE_CREATED: {
+        // Release 1.11.5: origen de la creación, para poder distinguir en el
+        // historial una alta manual de una creada por el Asistente. Los casos
+        // anteriores (sin origen) siguen mostrando el texto histórico.
+        const desdeAsistente =
+          normalizarValor(cambio?.origin) === 'asistente-llamadas';
         events.push({
           caseId: String(caseId),
           type: cambio.type,
           title: 'Caso creado',
-          description: 'El caso fue dado de alta en el sistema',
-          metadata: null,
+          description: desdeAsistente
+            ? 'El caso fue dado de alta desde el Asistente de llamadas'
+            : 'El caso fue dado de alta en el sistema',
+          metadata: cambio?.origin ? { origin: cambio.origin } : null,
           source,
           timestamp: ts,
         });
         break;
+      }
 
       case HISTORY_TYPES.STATUS_CHANGED:
         events.push({

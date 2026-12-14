@@ -18,6 +18,8 @@ import {
   Filter,
   RotateCcw,
   X,
+  // Release 1.11.5: acceso directo a la biblioteca del Asistente de llamadas.
+  PhoneCall,
 } from "lucide-react";
 
 // Constants
@@ -182,6 +184,14 @@ import {
 } from "./core/cases/caseHistory";
 // Release 1.11.3: id de la entrada de registro de llamada guardada en el caso.
 import { generateId } from "./core/cases/caseRepository";
+// Release 1.11.5: ficha del Asistente de llamadas → caso del módulo existente.
+// `validarFicha` se revalida acá (no sólo en la vista previa) y
+// `crearCasoAsistente` aporta idempotencia caso + evento.
+import {
+  validarFicha,
+  casoDesdeFicha,
+} from "./components/utiles/interactivos/llamada/fichaCaso";
+import { crearCasoAsistente } from "./core/cases/asistenteCaseCreation";
 import { runIntegrityCheck } from "./core/integrity/integrityService";
 import {
   syncCitaEvent,
@@ -197,6 +207,9 @@ const KanbanView = lazy(() => import("./components/kanban/KanbanView").then((m) 
 const TablaView = lazy(() => import("./components/tabla/TablaView").then((m) => ({ default: m.TablaView })));
 const ReportesView = lazy(() => import("./components/reportes/ReportesView").then((m) => ({ default: m.ReportesView })));
 const UtilesView = lazy(() => import("./components/utiles/UtilesView").then((m) => ({ default: m.UtilesView })));
+// Release 1.11.5: el Asistente de llamadas pasa a ser una pestaña principal y
+// deja de estar duplicado dentro de Útiles → Speechs.
+const AsistenteView = lazy(() => import("./components/utiles/interactivos/AsistenteView").then((m) => ({ default: m.AsistenteView })));
 const ConfiguracionView = lazy(() => import("./components/configuracion/ConfiguracionView").then((m) => ({ default: m.ConfiguracionView })));
 const OperatorView = lazy(() => import("./features/operator/OperatorView").then((m) => ({ default: m.OperatorView })));
 
@@ -281,6 +294,8 @@ const VIEW_IMPORTS = {
   kanban: () => import("./components/kanban/KanbanView"),
   tabla: () => import("./components/tabla/TablaView"),
   reportes: () => import("./components/reportes/ReportesView"),
+  // Release 1.11.5: pestaña propia para el Asistente de llamadas.
+  asistente: () => import("./components/utiles/interactivos/AsistenteView"),
   utiles: () => import("./components/utiles/UtilesView"),
 };
 
@@ -356,6 +371,8 @@ const VIEW_ORDER = [
   "kanban",
   "tabla",
   "reportes",
+  // Release 1.11.5: el Asistente va antes de Útiles (flujo operativo diario).
+  "asistente",
   "utiles",
 ];
 
@@ -578,7 +595,7 @@ function AppContent() {
         setModalCaso({ ...casoVacio(), estado: config.estadoDefault || 'Cita virtual' });
         window.history.replaceState(null, "", window.location.pathname);
       } else if (
-        ["dashboard", "kanban", "tabla", "reportes", "mi-espacio", "utiles"].includes(hash)
+        ["dashboard", "kanban", "tabla", "reportes", "mi-espacio", "asistente", "utiles"].includes(hash)
       ) {
         setSelectedView(hash);
       }
@@ -1204,6 +1221,72 @@ function AppContent() {
     [casos, setCasos, pushUndo, showToast]
   );
 
+  /**
+   * Release 1.11.5 — crea el caso desde la ficha del Asistente de llamadas.
+   *
+   * Reglas:
+   * - se REVALIDA la ficha acá (no se confía sólo en la vista previa);
+   * - el caso se arma con `casoDesdeFicha` (parte de `casoVacio`, mismo modelo
+   *   que la creación manual) y se guarda con `guardarCaso` (caseRepository);
+   * - el evento de calendario usa `syncCitaEvent`, el mismo motor de la cita
+   *   manual, y queda vinculado por `relatedCaseIds`;
+   * - `crearCasoAsistente` evita duplicados por token y por clave natural, y
+   *   conserva la ficha si el evento falla para reintentar sin duplicar.
+   */
+  const crearCasoDesdeAsistente = useCallback(
+    async (ficha) => {
+      const validacion = validarFicha(ficha, { art });
+      if (!validacion.valida) {
+        showToast(
+          "La ficha tiene campos obligatorios pendientes o con formato inválido.",
+          "error"
+        );
+        return {
+          ok: false,
+          duplicado: false,
+          caso: null,
+          evento: null,
+          error: "La ficha tiene campos obligatorios pendientes o inválidos.",
+        };
+      }
+
+      // Token estable generado al armar la ficha (`fichaDesdeSesion`). El
+      // fallback cubre fichas viejas restauradas sin token.
+      const token = String(ficha?.token || "").trim() || `asist-${generateId()}`;
+      const caso = casoDesdeFicha(ficha, {
+        id: ficha?.casoId || undefined,
+        token,
+      });
+
+      const resultado = await crearCasoAsistente({
+        caso,
+        token,
+        casos,
+        guardarCaso,
+        sincronizarEvento: (casoCreado) =>
+          syncCitaEvent(casoCreado, { config }),
+      });
+
+      if (resultado.ok) {
+        showToast(
+          resultado.duplicado
+            ? "El caso ya existía para esta llamada; no se duplicó."
+            : resultado.requiereReintentoEvento
+            ? "Caso creado, pero el evento de calendario no se pudo sincronizar. Reintentá."
+            : "Caso creado con su evento de calendario.",
+          resultado.requiereReintentoEvento ? "info" : "success"
+        );
+      } else {
+        showToast(
+          resultado.error || "No se pudo crear el caso. La ficha se conserva.",
+          "error"
+        );
+      }
+      return resultado;
+    },
+    [art, casos, guardarCaso, config, showToast]
+  );
+
   // F01/F19 (1.10.1): borrado con cascade compartido por el borrado simple
   // (eliminarCaso) y el masivo por mes (Configuración). Limpia case_history y
   // las referencias relatedCaseIds de notas/eventos (antes quedaban huérfanos;
@@ -1738,6 +1821,8 @@ function AppContent() {
     ["kanban", "Tablero", LayoutGrid],
     ["tabla", "Tabla", Table2],
     ["reportes", "Reportes", ClipboardList],
+    // Release 1.11.5: pestaña principal del Asistente de llamadas.
+    ["asistente", "Asistente", PhoneCall],
     ["utiles", "Utiles", Settings],
   ];
 
@@ -2142,6 +2227,27 @@ function AppContent() {
             />
           </div>
         )}
+        {/* Release 1.11.5: biblioteca del Asistente + creación de casos y
+            eventos. Reemplaza el acceso que antes vivía en Útiles → Speechs. */}
+        {showView("asistente") && (
+          <div key="view-asistente" className={classNameFor("asistente")}>
+            <AsistenteView
+              speechs={speechsInteractivosVista}
+              setSpeechs={setSpeechsInteractivos}
+              showToast={showToast}
+              objeciones={objeciones}
+              setObjeciones={setObjeciones}
+              llamadasEnCurso={llamadasEnCurso}
+              setLlamadasEnCurso={setLlamadasEnCurso}
+              casos={casos}
+              onGuardarRegistro={guardarRegistroLlamada}
+              config={config}
+              mapeo={mapeo}
+              art={art}
+              onCrearCaso={crearCasoDesdeAsistente}
+            />
+          </div>
+        )}
         {showView("utiles") && (
           <div key="view-utiles" className={classNameFor("utiles")}>
             <UtilesView
@@ -2156,10 +2262,6 @@ function AppContent() {
               setLinks={setLinks}
               speechs={speechs}
               setSpeechs={setSpeechs}
-              speechsInteractivos={speechsInteractivosVista}
-              setSpeechsInteractivos={setSpeechsInteractivos}
-              llamadasEnCurso={llamadasEnCurso}
-              setLlamadasEnCurso={setLlamadasEnCurso}
               objeciones={objeciones}
               setObjeciones={setObjeciones}
               art={art}
@@ -2174,10 +2276,6 @@ function AppContent() {
               setObservacionesTransito={setObservacionesTransito}
               condicionales={condicionales}
               setCondicionales={setCondicionales}
-              casos={casos}
-              // Release 1.11.3: persistencia del registro confirmado del Modo
-              // llamada en el módulo de casos existente.
-              onGuardarRegistro={guardarRegistroLlamada}
               showToast={showToast}
             />
           </div>

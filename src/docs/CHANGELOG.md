@@ -7,6 +7,54 @@ Nomenclatura de versiones:
 - 1.0.x — Bug fixes y cambios de UI sin alterar funciones
 - 1.x.0 — Funciones nuevas o correcciones graves
 
+## [1.11.5] - El Asistente de llamadas crea el caso y su evento de calendario
+
+El **Asistente de llamadas** deja de ser un módulo aislado: al confirmar una llamada arma una **ficha del caso** con los datos recolectados durante el speech, la muestra en una **vista previa editable** y, recién con la confirmación explícita del operador, crea el caso en el **módulo existente** y su **evento de calendario** vinculado. Reutiliza `casos`, el repositorio de casos, el historial y el motor de citas: no hay IA, ni una base paralela, ni un segundo formulario de casos.
+
+### Navegación
+
+- **Pestaña principal "Asistente"**: la biblioteca de speechs interactivos y el Modo llamada tienen acceso directo y dejan de estar duplicados en Útiles → Speechs, que vuelve a ocuparse sólo de los speechs clásicos. Se mantiene el hash de ruta y el orden de pestañas; abrir la pestaña muestra directamente la biblioteca.
+
+### Ficha del caso
+
+- **NOMBRE** obligatorio, normalizado a MAYÚSCULAS. **TELÉFONO** obligatorio y sólo dígitos. **LOCALIDAD** obligatoria con formato `CIUDAD, PROVINCIA`.
+- **ART** opcional: se guarda sólo el nombre; el número de lista nunca se escribe en el caso.
+- **OCUPACIÓN** obligatoria únicamente cuando el caso es **Enfermedad Profesional**.
+- **INGRESO** obligatorio con **fecha `DD/MM/AA` y descripción separadas** para editar cada parte; se muestra y se guarda como `DD/MM/AA - descripción`. Una parte borrada no se rescata del valor combinado anterior.
+- **LESIÓN** obligatoria con las tres partes (`lesión, zona, tratamiento;`) editables por separado y resultado compuesto a la vista.
+- **HORA** obligatoria: fecha, inicio, duración de 15/30 minutos o personalizada, fin calculado y **operador tomado de la configuración**. Se guarda como `DD/MM (HH:MM a HH:MM) - NOMBRE DEL OPERADOR`; si falta el operador no se inventa un nombre.
+- **OBSERVACIONES, TAGS y COMENTARIOS** opcionales; los tags se guardan en minúsculas. El **estado final del speech** también queda incluido en la ficha del gestor.
+
+### Estudios jurídicos
+
+- Al completar la localidad se consulta el **directorio de estudios existente** y se muestran **todas** las coincidencias con los datos disponibles (direcciones, ProLegal, entrevistador, etc.). Nunca se autoasigna uno.
+- Sin coincidencia se muestra exactamente: `No se encontró un estudio jurídico asociado a esta localidad. Verificar posible falta de cobertura.`
+- Al cambiar la localidad se recalcula la compatibilidad. Un estudio que dejó de corresponder **se conserva visible** y exige una confirmación aparte ("confirmo conservar esa asignación") antes de crear; nunca se borra en silencio.
+
+### Vista previa y creación
+
+- La vista previa se abre al confirmar la llamada, se puede cerrar y volver, y **permite editar todos los campos**. Cada campo indica completo, pendiente, formato inválido, revisión o falta de cobertura.
+- **No se puede crear si faltan obligatorios**; los opcionales nunca se exigen. Además de la confirmación general hay una casilla explícita de creación.
+- La creación **revalida la ficha**, arma el caso partiendo de `casoVacio()` (mismo modelo que la alta manual), lo guarda con el mecanismo actual y sincroniza el evento de calendario con `syncCitaEvent`, vinculado por `relatedCaseIds`.
+- **Idempotencia**: token por solicitud, clave natural nombre + teléfono limitada a casos creados por el asistente y botón bloqueado durante el intento. Un doble clic o un reintento no duplica casos ni eventos, y no bloquea una alta manual legítima con los mismos datos.
+- **Recuperación**: si falla el guardado, la ficha se conserva para reintentar; si el caso se creó pero falló el evento, se informa y el pie de la vista previa permite **reintentar el evento** sin volver a crear el caso.
+
+### Ficha del gestor, historial y estados
+
+- **Ficha del gestor copiable** con los datos de la llamada; incluye `ART (nro)` cuando el número existe en el directorio, sin contaminar `caso.aseguradora`.
+- **Historial**: la creación desde el asistente se distingue de la manual por el origen (`asistente-llamadas`) en el evento de creación, sin cambiar el tipo de evento ni los historiales existentes. No se registra una ejecución no confirmada ni se duplican eventos.
+- **Estados visibles**: speech en ejecución, datos pendientes, ficha lista, creación confirmada, creación fallida y llamada interrumpida. En todos los casos los datos quedan disponibles para revisar o reintentar.
+
+### Compatibilidad
+
+- No se alteran los casos existentes, la creación manual, los campos del caso, el historial, el calendario, los backups, la importación/exportación ni los speechs. La ficha y el resultado de creación se persisten **dentro de la sesión de llamada existente**; los guiones se extienden con los nuevos destinos de mapeo sin romper los históricos.
+
+### Calidad
+
+- **Tests nuevos**: normalización y validación de la ficha (nombre, teléfono, localidad, ingreso separado, lesión, hora y operador, ocupación condicional), estudios sin autoasignar con mensaje exacto, número de lista sólo en la ficha del gestor, armado del caso, idempotencia y recuperación ante fallos, y la vista previa (confirmación explícita, doble clic, falta de cobertura y estudio incompatible).
+- Suite completa en verde y `npm run build` compila sin errores.
+- **Bump a 1.11.5** en `src/core/version.js` (`APP_VERSION`), `package.json` y `package-lock.json`; CHANGELOG (×3 copias byte-idénticas) y README (×3) actualizados; `docsContent.js` regenerado.
+
 ## [1.11.4] - Correcciones generales de calendario, notas y navegación
 
 Actualización correctiva de módulos generales. No modifica el asistente interactivo de llamadas ni su constructor visual, y no altera la estructura de los casos, los datos históricos ni los módulos fuera del alcance.

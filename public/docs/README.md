@@ -1,6 +1,6 @@
 # AppSeguimiento
 
-**Versión 1.11.4** — Sistema de gestión de casos ART (aseguradoras de riesgo de trabajo) para seguimiento de derivaciones, diseñado para operadores de call center. Aplicación **offline-first / PWA** con datos 100% locales.
+**Versión 1.11.5** — Sistema de gestión de casos ART (aseguradoras de riesgo de trabajo) para seguimiento de derivaciones, diseñado para operadores de call center. Aplicación **offline-first / PWA** con datos 100% locales.
 
 ## Stack tecnológico
 
@@ -16,6 +16,15 @@
 - **Vitest** + jsdom + fake-indexeddb — testing
 
 ## Características principales
+
+### 1.11.5 — El Asistente de llamadas crea el caso y su evento de calendario
+
+- **Pestaña Asistente**: la biblioteca de speechs interactivos y el Modo llamada pasan a una pestaña principal propia y dejan de estar duplicados en Útiles → Speechs, que sigue sólo con los speechs clásicos.
+- **Ficha del caso desde la llamada**: nombre en mayúsculas, teléfono sólo dígitos, localidad `CIUDAD, PROVINCIA`, ART opcional sin número de lista, ocupación obligatoria sólo si es Enfermedad Profesional, ingreso `DD/MM/AA - descripción` con fecha y descripción editables por separado, lesión `lesión, zona, tratamiento;` por partes y HORA `DD/MM (HH:MM a HH:MM) - OPERADOR` con duración de 15/30 o personalizada. Observaciones, tags (minúsculas) y comentarios opcionales; se incluye el estado final del speech.
+- **Estudios sugeridos sin autoasignar**: al completar la localidad se muestran todas las coincidencias del directorio con sus datos; sin coincidencia aparece el aviso exacto de posible falta de cobertura. Si la localidad cambia, el estudio incompatible se conserva visible y exige confirmación para mantenerlo.
+- **Vista previa editable y confirmación explícita**: todos los campos se pueden corregir, se marcan completos/pendientes/inválidos/revisión, no se crea nada si faltan obligatorios y los opcionales no se exigen.
+- **Caso + evento vinculado**: la creación revalida la ficha, usa el módulo de casos y el motor de citas existentes, y es idempotente ante doble clic o reintento (token + clave natural). Si falla el guardado la ficha se conserva; si falla el evento se puede reintentar sin duplicar el caso.
+- **Ficha del gestor e historial**: ficha copiable con `ART (nro)` cuando existe en el directorio (el caso guarda sólo el nombre) y creación distinguida como `asistente-llamadas`. Sin confirmación no se registra nada. No se alteran casos existentes, creación manual, historial, calendario, backups ni import/export.
 
 ### 1.11.4 — Correcciones generales de calendario, notas y navegación
 

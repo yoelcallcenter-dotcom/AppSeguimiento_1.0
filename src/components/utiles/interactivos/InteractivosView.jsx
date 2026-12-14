@@ -90,6 +90,12 @@ export function InteractivosView({
   // callback de guardado en el módulo de casos.
   casos = [],
   onGuardarRegistro,
+  // Release 1.11.5: datos operativos y callback para crear el caso desde la
+  // vista previa del Modo llamada (módulo de casos existente).
+  config = {},
+  mapeo = [],
+  art = [],
+  onCrearCaso,
 }) {
   const [busqueda, setBusqueda] = useState("");
   const [filtroEstado, setFiltroEstado] = useState("todos");
@@ -429,6 +435,10 @@ export function InteractivosView({
         onClose={() => setModoLlamada(null)}
         casos={casos}
         onGuardarRegistro={onGuardarRegistro}
+        config={config}
+        mapeo={mapeo}
+        art={art}
+        onCrearCaso={onCrearCaso}
       />
     ) : null;
 

@@ -104,8 +104,40 @@ export const CAMPOS_DESTINO_CASO = [
   { clave: "observaciones", etiqueta: "Observaciones" },
 ];
 
+/**
+ * Release 1.11.5: destinos que NO son campos directos del caso pero que la
+ * ficha del asistente necesita por separado para poder editar y validar cada
+ * parte (fecha y descripción del ingreso, partes de la lesión, provincia,
+ * tags y comentarios).
+ *
+ * Se mantienen separados de `CAMPOS_DESTINO_CASO` para que el flujo 1.11.3
+ * (asociar un registro a un caso existente) siga escribiendo exactamente los
+ * mismos campos que antes: `datosCasoDesdeRegistro` filtra estos destinos.
+ */
+export const CAMPOS_DESTINO_FICHA = [
+  { clave: "ingresoFecha", etiqueta: "Fecha de ingreso (ficha)" },
+  { clave: "ingresoDescripcion", etiqueta: "Descripción de ingreso (ficha)" },
+  { clave: "lesionTipo", etiqueta: "Tipo de lesión (ficha)" },
+  { clave: "lesionZona", etiqueta: "Zona de la lesión (ficha)" },
+  { clave: "lesionTratamiento", etiqueta: "Tratamiento de la lesión (ficha)" },
+  { clave: "provincia", etiqueta: "Provincia (ficha)" },
+  { clave: "tags", etiqueta: "Tags (ficha)" },
+  { clave: "comentarios", etiqueta: "Comentarios (ficha)" },
+];
+
+/** Unión para el selector del editor y la validación de la plantilla. */
+export const CAMPOS_DESTINO_TODOS = [
+  ...CAMPOS_DESTINO_CASO,
+  ...CAMPOS_DESTINO_FICHA,
+];
+
+/** ¿Es un destino que existe sólo para componer la ficha 1.11.5? */
+export function esDestinoSoloFicha(clave) {
+  return CAMPOS_DESTINO_FICHA.some((c) => c.clave === clave);
+}
+
 export function esCampoDestinoValido(clave) {
-  return CAMPOS_DESTINO_CASO.some((c) => c.clave === clave);
+  return CAMPOS_DESTINO_TODOS.some((c) => c.clave === clave);
 }
 
 // ---------------------------------------------------------------------------

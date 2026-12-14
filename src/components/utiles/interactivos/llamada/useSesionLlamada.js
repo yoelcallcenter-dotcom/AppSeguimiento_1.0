@@ -25,6 +25,7 @@ import {
 } from "../interactiveSpeechModel";
 import { visibilidadCampos, validarRegistro } from "../plantillaRegistro";
 import {
+  actualizarFichaSesion,
   aplicarCambio as aplicarCambioPuro,
   analizarCambio as analizarCambioPuro,
   atras as atrasPuro,
@@ -36,6 +37,7 @@ import {
   elegirOpcion as elegirOpcionPuro,
   finalizarSesion,
   irAPaso as irAPasoPuro,
+  limpiarFichaSesion,
   limpiarBorrador as limpiarBorradorPuro,
   puedeAtras,
   registrarConsultada as registrarConsultadaPuro,
@@ -45,13 +47,26 @@ import {
   sesionTocada,
   setAclaracionSesion,
   setCampoRegistro,
+  setCreacionSesion,
+  setFichaSesion,
   setNotasSesion,
   toggleCompletada as toggleCompletadaPuro,
 } from "./sesionLlamada";
+// Release 1.11.5: la ficha de caso se arma con el mapeo explícito del speech.
+// `normalizarFicha` se aplica al leer (no al guardar) para que un borrador
+// restaurado de otra versión se adapte sin migraciones destructivas.
+import { fichaDesdeSesion, normalizarFicha } from "./fichaCaso";
 
 const pasosDe = (guion) => (Array.isArray(guion?.steps) ? guion.steps : []);
 
-export function useSesionLlamada({ speech, sesionInicial = null, onCambio } = {}) {
+export function useSesionLlamada({
+  speech,
+  sesionInicial = null,
+  onCambio,
+  // Release 1.11.5: `config` aporta el operador para armar la HORA y se usa
+  // sólo en la ficha; no altera el resto del motor.
+  config = {},
+} = {}) {
   // Normalización defensiva: un guion v1 guardado se ejecuta igual; es
   // idempotente y no reescribe storage (mismo criterio que el runner 1.11.0).
   const guion = useMemo(() => normalizarSpeech(speech) || {}, [speech]);
@@ -107,6 +122,15 @@ export function useSesionLlamada({ speech, sesionInicial = null, onCambio } = {}
     () => resumenSesion(guion, sesion),
     [guion, sesion]
   );
+
+  // Release 1.11.5: ficha de caso y resultado de creación. Se normalizan en
+  // lectura para que una ficha restaurada de storage siempre tenga la forma
+  // vigente (cita/horario recalculados, sin datos inventados).
+  const ficha = useMemo(
+    () => (sesion.ficha ? normalizarFicha(sesion.ficha, { config }) : null),
+    [sesion.ficha, config]
+  );
+  const creacion = sesion.creacion || null;
 
   const pendiente = useMemo(
     () => opciones.find((o) => o && o.id === sesion.borradorOpcionId) || null,
@@ -207,6 +231,32 @@ export function useSesionLlamada({ speech, sesionInicial = null, onCambio } = {}
   const registrarConsultada = useCallback((id) => {
     setSesion((prev) => registrarConsultadaPuro(prev, id));
   }, []);
+
+  // --- Ficha de caso y creación (Release 1.11.5) --------------------------
+  const setFicha = useCallback((nueva) => {
+    setSesion((prev) => setFichaSesion(prev, nueva));
+  }, []);
+
+  const actualizarFicha = useCallback((cambios) => {
+    setSesion((prev) => actualizarFichaSesion(prev, cambios));
+  }, []);
+
+  const limpiarFicha = useCallback(() => {
+    setSesion((prev) => limpiarFichaSesion(prev));
+  }, []);
+
+  const setCreacion = useCallback((resultado) => {
+    setSesion((prev) => setCreacionSesion(prev, resultado));
+  }, []);
+
+  /**
+   * Ficha sugerida a partir del registro actual del speech. No persiste: la
+   * UI decide cuándo abrir la vista previa y guardar el borrador.
+   */
+  const fichaSugerida = useCallback(
+    () => fichaDesdeSesion(guion, sesionRef.current, { config }),
+    [guion, config]
+  );
 
   const finalizar = useCallback(
     (estadoFinalId) => {
@@ -313,6 +363,9 @@ export function useSesionLlamada({ speech, sesionInicial = null, onCambio } = {}
     finalizada: sesion.finalizada,
     estadoFinalId: sesion.estadoFinalId,
     estadoFinalNombre,
+    // Release 1.11.5: ficha de caso (borrador persistido) y creación.
+    ficha,
+    creacion,
     // Acciones
     avanzar,
     atras,
@@ -331,6 +384,12 @@ export function useSesionLlamada({ speech, sesionInicial = null, onCambio } = {}
     snapshotHistorial,
     analizarCambio,
     aplicarCambio,
+    // 1.11.5
+    setFicha,
+    actualizarFicha,
+    limpiarFicha,
+    setCreacion,
+    fichaSugerida,
   };
 }
 

@@ -69,7 +69,7 @@ describe("App smoke", () => {
       </React.StrictMode>
     );
 
-    const tabs = ["mi-espacio", "dashboard", "kanban", "tabla", "reportes", "utiles"];
+    const tabs = ["mi-espacio", "dashboard", "kanban", "tabla", "reportes", "asistente", "utiles"];
     for (const id of tabs) {
       await waitFor(() => expect(document.querySelector(`[data-tour="${id}"]`), id).toBeTruthy(), {
         timeout: 15000,

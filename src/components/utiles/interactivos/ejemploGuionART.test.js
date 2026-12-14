@@ -109,4 +109,46 @@ describe("ejemploGuionART (Release 1.11.0 §7)", () => {
     expect(normalizarSpeech(normalizado)).toBe(normalizado);
     expect(validarSpeech(normalizado)).toEqual([]);
   });
+
+  it("mapea explícitamente todos los datos que la ficha necesita (Release 1.11.5)", () => {
+    const ejemplo = crearEjemploART();
+    const campos = ejemplo.plantillaRegistro?.campos || [];
+    expect(campos.length).toBeGreaterThan(0);
+
+    const destino = (clave) =>
+      campos.find((c) => c.campoDestino === clave)?.id || "";
+
+    // Identidad y datos del siniestro.
+    expect(destino("nombre")).toBe("art-e1-c4");
+    expect(destino("telefono")).toBe("art-e8-c2");
+    expect(destino("localidad")).toBe("art-e7-c1");
+    expect(destino("provincia")).toBe("art-e7-c2");
+    expect(destino("aseguradora")).toBe("art-e3-c6");
+    expect(destino("profesion")).toBe("art-e2-c6");
+    expect(destino("tipoIngreso")).toBe("art-e2-c9");
+
+    // Ingreso separado: fecha + descripción (la ficha los compone).
+    expect(destino("ingresoFecha")).toBe("art-e2-c7");
+    expect(destino("ingresoDescripcion")).toBe("art-e2-c8");
+
+    // Lesión: se conserva el mapeo histórico `lesion` y se agregan las partes
+    // para que la vista previa pueda corregirlas sin perder datos.
+    expect(destino("lesion")).toBe("art-e2-c1");
+    expect(destino("lesionZona")).toBe("art-e2-c2");
+    expect(destino("lesionTratamiento")).toBe("art-e2-c3");
+
+    // Hora, observaciones y datos opcionales.
+    expect(destino("horario")).toBe("art-e8-c1");
+    expect(destino("observaciones")).toBe("art-e8-c4");
+    expect(destino("tags")).toBe("art-e8-c5");
+    expect(destino("comentarios")).toBe("art-e8-c6");
+
+    // Todos los campos de la plantilla tienen id único y paso de referencia.
+    const ids = campos.map((c) => c.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    campos.forEach((c) => {
+      expect(typeof c.pasoId).toBe("string");
+      expect(c.pasoId.length).toBeGreaterThan(0);
+    });
+  });
 });

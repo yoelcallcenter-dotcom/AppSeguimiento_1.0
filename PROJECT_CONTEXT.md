@@ -6,7 +6,7 @@ Léelo primero en cada sesión. Evita re-explorar la arquitectura en cada tarea.
 ## 1. Identidad del proyecto
 
 - Nombre: **AppSeguimiento** (antes "Seguimiento de Derivaciones" / "Seg. ART"; entradas históricas del CHANGELOG conservan el nombre viejo).
-- Versión actual: **1.10.3** (verificada en `package.json` y `src/core/version.js`).
+- Versión actual: **1.11.5** (verificada en `package.json` y `src/core/version.js`).
 - Framework: React 18 (Create React App, react-scripts 5).
 - Build: `react-scripts build` (webpack). Pre-build genera docs (`scripts/build-docs.js` → `src/docs/docsContent.js`, se regenera solo).
 - Gestor de paquetes: npm.
@@ -210,6 +210,16 @@ Módulos verificados presentes:
 - **Útiles** (components/utiles): speechs, objeciones, conversaciones sugeridas,
   aseguradoras ART/tránsito, lesiones, pasos, tips, links, estudios jurídicos,
   observaciones de tránsito, condicionales (agrupados por estudio).
+- **Asistente de llamadas** (pestaña principal desde 1.11.5; lógica en
+  `components/utiles/interactivos/`): biblioteca de speechs interactivos, Modo llamada
+  (`llamada/`) y creación de casos. `llamada/fichaCaso.js` es el motor PURO de la ficha
+  (normalización, validación por campo, `parseIngreso`/`componerIngreso`, partes de lesión,
+  `construirCita` con operador, `buscarEstudios` sin autoasignar, `numeroListaArt`,
+  `fichaGestorTexto`, `casoDesdeFicha`); `VistaPreviaCaso.jsx` es la única puerta de creación
+  (editable + confirmación explícita); `FichaGestor.jsx` es la ficha copiable. La creación
+  idempotente caso + evento vive en `core/cases/asistenteCaseCreation.js` y delega en
+  `guardarCaso` + `syncCitaEvent`; el borrador de ficha y el resultado se persisten dentro de
+  la sesión de llamada (`llamada/sesionLlamada.js`, hook `useSesionLlamada.js`).
 - **Configuración** (components/configuracion/ConfiguracionView.jsx): grupos
   General (general/columnas/datos), Apariencia, Notificaciones, Búsqueda, Productividad y
   Avanzado (ux, dashboard-config, estados-caso, tipos-ingreso, importacion, diagnostico).
@@ -353,6 +363,8 @@ real de la tarea lo justifique.
 | Temas | `src/core/theme/` + `src/context/ThemeContext.jsx` | Tokens, manager, provider |
 | DB | `src/core/db/appDB.js`, `casesDB.js` | Dexie/IndexedDB y versionado (appDB v8, casesDB v3) |
 | Historial casos | `src/core/cases/caseHistory.js` | Timeline de eventos por caso |
+| Asistente llamadas | `src/components/utiles/interactivos/` | Biblioteca, Modo llamada, ficha (`fichaCaso.js`), vista previa y ficha del gestor |
+| Creación vía asistente | `src/core/cases/asistenteCaseCreation.js` | Caso + evento idempotentes (token/clave natural) y recuperación |
 | Repositorio | `src/core/cases/caseRepository.js` | Acceso a datos de casos |
 | Integridad | `src/core/integrity/integrityService.js` | Validación, huérfanos, duplicados, reparación |
 | Reglas atención | `src/core/alerts/attentionRules.js` | Reglas determinísticas de casos que requieren atención |
@@ -420,13 +432,29 @@ real de la tarea lo justifique.
 
 ## 11. Contexto de versión estable
 
-- Versión baseline: **1.10.3** (verificada en `package.json` y `src/core/version.js`).
+- Versión baseline: **1.11.5** (verificada en `package.json` y `src/core/version.js`).
 - Esta versión es la línea base estable de trabajo. No incrementarla ni renombrar la app
   salvo solicitud explícita del usuario.
 - Cambios de versión requieren actualizar como mínimo `package.json`,
   `package-lock.json` y `src/core/version.js`, además de una entrada en
   `src/docs/CHANGELOG.md` (y su copia `public/docs/CHANGELOG.md`), y mantener en sync los
   README (`README.md`, `src/docs/README.md`, `public/docs/README.md`).
+- 1.11.5 = "El Asistente de llamadas crea el caso y su evento": pestaña principal
+  **Asistente** (se quita el duplicado en Útiles → Speechs); ficha del caso armada desde los
+  datos del speech (nombre MAYÚSCULAS, teléfono sólo dígitos, localidad `CIUDAD, PROVINCIA`,
+  ART sin número de lista, ocupación sólo para Enfermedad Profesional, ingreso
+  `DD/MM/AA - descripción` con partes separadas, lesión `lesión, zona, tratamiento;` y HORA
+  `DD/MM (HH:MM a HH:MM) - OPERADOR` con duración 15/30/custom); estudios sugeridos sin
+  autoasignar y mensaje exacto de falta de cobertura; vista previa editable con confirmación
+  explícita; creación idempotente (token + clave natural limitada a origen `asistente-llamadas`)
+  de caso (`casoDesdeFicha`/`guardarCaso`) + evento (`syncCitaEvent`); ficha del gestor con
+  `ART (nro)`; historial distingue el origen y no registra ejecuciones no confirmadas. Tests:
+  `fichaCaso`, `asistenteCaseCreation`, `VistaPreviaCaso`, `ejemploGuionART`, `SpeechsView` y
+  smoke con la pestaña nueva. Bump a 1.11.5 en `version.js`, `package.json`,
+  `package-lock.json`, CHANGELOG ×3 y README ×3; `docsContent.js` regenerado.
+- 1.11.0 = "Asistente (Interactivo) de Llamadas": guiones por etapas/preguntas/opciones,
+  registro, import/export v2, constructor visual (1.11.1), Modo llamada (1.11.2) y plantillas
+  de registro vinculadas a speeches (1.11.3).
 - 1.8.5 = "Navegación unificada por pills": misma lógica visual de Configuración → toda la app.
   Primitivas compartidas en `src/components/common/UINav.jsx` (`NavDock` para dock horizontal con
   pills de grupo activo con fondo accent sólido; `SubPills` para pills secundarias rounded-full

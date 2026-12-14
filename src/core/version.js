@@ -53,7 +53,12 @@
 // Directorios en orden Estudios→Lesiones→Aseguradoras→Tránsito→ProLegal.
 // No toca el asistente interactivo, su constructor, los datos ni la estructura
 // de los casos.
-export const APP_VERSION = "1.11.4";
+// v1.11.5: el Asistente de llamadas arma una ficha editable con los datos del
+// speech, sugiere estudios por localidad sin autoasignar y, con confirmación
+// explícita, crea el caso en el módulo existente + su evento de calendario
+// (idempotente y con recuperación). No hay IA, base paralela ni formulario
+// duplicado de casos.
+export const APP_VERSION = "1.11.5";
 
 /** Nombre comercial de la aplicaciÃ³n. */
 export const APP_NAME = "AppSeguimiento";

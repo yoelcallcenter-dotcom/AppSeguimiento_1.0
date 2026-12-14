@@ -697,14 +697,50 @@ function conPlantillaMigrada(speech) {
     if (!actual) return;
     Object.assign(actual, cambios);
   };
+  // Release 1.11.5: el ejemplo debe poder completar la ficha que crea el
+  // caso (nombre, ART, ocupación, ingreso separado, provincia, tags y
+  // comentarios). Se agregan a la plantilla del speech —no a un formulario
+  // paralelo— con ids deterministas y una etapa de referencia. Ninguno se
+  // autoasigna: el operador los completa o los corrige en la vista previa.
+  const agregar = (nuevoCampo, pasoId) => {
+    if (porId.has(nuevoCampo.id)) return;
+    const conPaso = { ...nuevoCampo, pasoId, orden: orden++ };
+    campos.push(conPaso);
+    porId.set(conPaso.id, conPaso);
+  };
+  agregar(campo("art-e1-c4", "Nombre del trabajador", "texto-corto", {
+    obligatorio: true,
+  }), "art-e1");
+  agregar(campo("art-e2-c6", "Ocupación", "texto-corto"), "art-e2");
+  agregar(campo("art-e2-c7", "Fecha del accidente", "fecha"), "art-e2");
+  agregar(campo("art-e2-c8", "Descripción del accidente", "texto-largo"), "art-e2");
+  agregar(campo("art-e2-c9", "Tipo de contingencia", "seleccion-unica", {
+    opciones: ["Accidente de trabajo", "Enfermedad Profesional"],
+  }), "art-e2");
+  agregar(campo("art-e3-c6", "ART del ingreso", "texto-corto"), "art-e3");
+  agregar(campo("art-e8-c5", "Tags", "texto-corto"), "art-e8");
+  agregar(campo("art-e8-c6", "Comentarios", "texto-largo"), "art-e8");
 
   // Mapeos explícitos a campos del caso (sólo se completan si están vacíos).
+  configurar("art-e1-c4", { campoDestino: "nombre" });
   configurar("art-e2-c1", { campoDestino: "lesion" });
+  // Las partes de la lesión viajan a la ficha por separado: la vista previa
+  // puede corregir cada una sin perder el mapeo histórico de `lesion`.
+  configurar("art-e2-c2", { campoDestino: "lesionZona" });
+  configurar("art-e2-c3", { campoDestino: "lesionTratamiento" });
+  configurar("art-e2-c6", { campoDestino: "profesion" });
+  configurar("art-e2-c7", { campoDestino: "ingresoFecha" });
+  configurar("art-e2-c8", { campoDestino: "ingresoDescripcion" });
+  configurar("art-e2-c9", { campoDestino: "tipoIngreso" });
+  configurar("art-e3-c6", { campoDestino: "aseguradora" });
   configurar("art-e7-c1", { campoDestino: "localidad" });
+  configurar("art-e7-c2", { campoDestino: "provincia" });
   configurar("art-e7-c3", { campoDestino: "estudioJuridico" });
   configurar("art-e8-c1", { campoDestino: "horario" });
   configurar("art-e8-c2", { campoDestino: "telefono" });
   configurar("art-e8-c4", { campoDestino: "observaciones" });
+  configurar("art-e8-c5", { campoDestino: "tags" });
+  configurar("art-e8-c6", { campoDestino: "comentarios" });
 
   // Condiciones genéricas (campo + operador + valor), configurables desde el
   // editor. No hay ninguna regla hardcodeada del speech ART en el motor.

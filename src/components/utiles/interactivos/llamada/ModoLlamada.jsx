@@ -19,7 +19,7 @@
  * final y el resumen de la sesión. No crea casos ni derivaciones.
  */
 
-import React, { useId, useMemo, useState } from "react";
+import React, { useId, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   AlertTriangle,
@@ -57,6 +57,9 @@ import {
 } from "./sesionLlamada";
 import { useSesionLlamada } from "./useSesionLlamada";
 import { PanelInstrucciones } from "./PanelInstrucciones";
+// Release 1.11.5: vista previa editable + creación del caso desde la llamada.
+import { VistaPreviaCaso } from "./VistaPreviaCaso";
+import { validarFicha } from "./fichaCaso";
 
 const estiloTarjeta = {
   backgroundColor: "var(--color-surface)",
@@ -145,7 +148,14 @@ export function ModoLlamada({
   // lo hace el contenedor (App) sobre el módulo de casos; acá NO se crea una
   // base paralela ni se inventan casos.
   casos = [],
+  // Release 1.11.5: datos operativos para armar la ficha del caso.
+  config = {},
+  mapeo = [],
+  art = [],
   onGuardarRegistro,
+  // Creación del caso + evento con el mecanismo existente de App. Devuelve el
+  // resultado de `crearCasoAsistente` (ok/duplicado/evento/error).
+  onCrearCaso,
   onGuardar,
   onDescartar,
   onClose,
@@ -184,6 +194,9 @@ export function ModoLlamada({
     notas,
     finalizada,
     estadoFinalNombre,
+    // Release 1.11.5: borrador de ficha y resultado de creación persistidos.
+    ficha,
+    creacion,
     avanzar: avanzarSesion,
     atras: atrasSesion,
     elegir,
@@ -198,7 +211,11 @@ export function ModoLlamada({
     snapshotHistorial,
     analizarCambio,
     aplicarCambio,
-  } = useSesionLlamada({ speech, sesionInicial, onCambio: onGuardar });
+    setFicha,
+    actualizarFicha,
+    setCreacion,
+    fichaSugerida,
+  } = useSesionLlamada({ speech, sesionInicial, onCambio: onGuardar, config });
 
   const titleId = useId();
   const { dialogRef } = useModal({
@@ -226,6 +243,11 @@ export function ModoLlamada({
   const [avisoCambioVisible, setAvisoCambioVisible] = useState(
     Boolean(avisoGuionCambiado)
   );
+  // Release 1.11.5: vista previa del caso y creación (nada se crea solo).
+  const [previewAbierta, setPreviewAbierta] = useState(false);
+  const [creandoCaso, setCreandoCaso] = useState(false);
+  // Ref síncrona anti doble clic: el estado de React llega un tick después.
+  const creandoCasoRef = useRef(false);
 
   // "Datos en curso" = algo que se perdería al cancelar sin guardar. No se
   // incluye la mera posición del recorrido: abrir y salir sin tocar nada no
@@ -343,12 +365,84 @@ export function ModoLlamada({
     setFinalizando(true);
   };
 
+  // --- Release 1.11.5: vista previa y creación del caso --------------------
+
+  // Sólo se puede crear cuando el contenedor aportó el mecanismo de casos.
+  const puedeCrearCaso = typeof onCrearCaso === "function";
+
+  const abrirVistaPrevia = () => {
+    if (!puedeCrearCaso) return;
+    // Si ya hay ficha (restaurada de storage o corregida a mano) se reabre tal
+    // cual: nunca se pisan correcciones con una ficha recién generada.
+    if (!ficha) setFicha(fichaSugerida());
+    setPreviewAbierta(true);
+  };
+
+  const crearCaso = async () => {
+    if (!puedeCrearCaso || !ficha || creandoCasoRef.current) return;
+    creandoCasoRef.current = true;
+    setCreandoCaso(true);
+    try {
+      const resultado = await onCrearCaso(ficha);
+      setCreacion(
+        resultado || {
+          ok: false,
+          caso: null,
+          evento: null,
+          error: "El módulo de casos no devolvió un resultado.",
+        }
+      );
+    } catch (err) {
+      // La ficha queda persistida en la sesión: se puede reintentar sin
+      // repetir la llamada.
+      setCreacion({
+        ok: false,
+        caso: null,
+        evento: null,
+        error: err?.message || "No se pudo crear el caso.",
+      });
+    } finally {
+      creandoCasoRef.current = false;
+      setCreandoCaso(false);
+    }
+  };
+
+  // Estado visible de la ejecución (no confundir fin del speech con caso
+  // creado): se muestra en la pantalla final y en el pie.
+  const validacionFicha = ficha ? validarFicha(ficha, { art }) : null;
+  const estadoEjecucion = (() => {
+    if (creacion?.ok) {
+      return {
+        label: creacion.duplicado
+          ? "Caso ya existente (sin duplicar)"
+          : "Creación confirmada",
+        color: "var(--color-success)",
+      };
+    }
+    if (creacion && !creacion.ok) {
+      return { label: "Creación fallida", color: "var(--color-danger)" };
+    }
+    if (validacionFicha) {
+      return validacionFicha.valida
+        ? { label: "Ficha lista para revisar", color: "var(--color-accent)" }
+        : { label: "Datos pendientes", color: "var(--color-warning)" };
+    }
+    if (finalizada) {
+      return { label: "Llamada finalizada", color: "var(--color-success)" };
+    }
+    return { label: "Speech en ejecución", color: "var(--color-text-muted)" };
+  })();
+
   /**
    * Cierre en dos pasos (1.11.3): finalizar el recorrido y después confirmar
    * el registro. Si faltan obligatorios, se muestra el detalle y NO se cierra
    * el modal; el operador puede volver al panel de registro o guardar parcial.
    * El guardado definitivo en el caso se delega al contenedor mediante
    * `onGuardarRegistro` (módulo de casos existente).
+   *
+   * 1.11.5: si NO se eligió un caso existente, se arma la ficha y se abre la
+   * vista previa automáticamente. Crear el caso sigue siendo una acción
+   * explícita dentro de la vista previa: acá no se escribe nada en casos.
    */
   const confirmarFinalizar = () => {
     setErrorRegistro("");
@@ -364,14 +458,24 @@ export function ModoLlamada({
     }
     const nombreEstado =
       estadosFinales.find((e) => e && e.id === estadoFinalSel)?.nombre || "";
-    onGuardarRegistro?.({
-      casoId: casoDestinoId,
-      speech: guion,
-      sesion: snapshotHistorial(nombreEstado),
-      resumen: evento?.resumen || resumen,
-      datosCaso: evento?.datosCaso || datosCaso(),
-      parcial: Boolean(evento?.parcial),
-    });
+
+    if (!casoDestinoId && puedeCrearCaso) {
+      // La ficha se arma DESPUÉS de finalizar/confirmar para capturar el
+      // estado final y el registro ya confirmado.
+      if (!ficha) setFicha(fichaSugerida());
+      setPreviewAbierta(true);
+    } else {
+      // Flujo 1.11.3 intacto: registro confirmado → caso EXISTENTE elegido
+      // (o contenedor sin creación de casos, p. ej. montajes de test).
+      onGuardarRegistro?.({
+        casoId: casoDestinoId,
+        speech: guion,
+        sesion: snapshotHistorial(nombreEstado),
+        resumen: evento?.resumen || resumen,
+        datosCaso: evento?.datosCaso || datosCaso(),
+        parcial: Boolean(evento?.parcial),
+      });
+    }
     setFinalizando(false);
     setAvisoGate(false);
   };
@@ -452,15 +556,38 @@ export function ModoLlamada({
             Sin estado final seleccionado.
           </div>
         )}
+        {/* 1.11.5: distinguir fin del speech, ficha pendiente, creación
+            confirmada y creación fallida. */}
+        <div>
+          <span
+            className="inline-block pill-sm font-bold"
+            style={estiloPill(estadoEjecucion.color)}
+          >
+            {estadoEjecucion.label}
+          </span>
+        </div>
         <p className="text-xs" style={{ color: "var(--color-text-muted)" }}>
-          {confirmada
-            ? "Registro confirmado. Si asociaste un caso, quedó guardado en su historial."
+          {creacion?.ok
+            ? creacion.duplicado
+              ? "Ya existía un caso para esta llamada: se reutilizó para no duplicarlo."
+              : "El caso quedó creado y vinculado a su evento de calendario."
+            : confirmada
+            ? "Registro confirmado. Revisá la ficha y creá el caso cuando esté completo."
             : "El registro todavía no está confirmado: revisá los datos y confirmá el cierre."}
         </p>
         <div className="flex flex-wrap items-center justify-center gap-2">
           {!confirmada ? (
             <Btn icon={Check} onClick={abrirFinalizar}>
               Confirmar registro
+            </Btn>
+          ) : null}
+          {puedeCrearCaso && !casoDestinoId ? (
+            <Btn icon={ClipboardList} onClick={abrirVistaPrevia}>
+              {creacion?.ok
+                ? "Ver ficha del gestor"
+                : validacionFicha?.valida
+                ? "Revisar ficha y crear caso"
+                : "Revisar ficha"}
             </Btn>
           ) : null}
           <BtnOutline
@@ -923,7 +1050,7 @@ export function ModoLlamada({
             style={{ color: "var(--color-text-muted)" }}
           >
             {finalizada
-              ? "Llamada finalizada"
+              ? estadoEjecucion.label
               : enFin
               ? "Fin del recorrido"
               : `${recorrido.length} etapa(s) visitada(s)`}
@@ -1042,23 +1169,33 @@ export function ModoLlamada({
           </p>
 
           {/* 1.11.3: el registro se asocia a un caso EXISTENTE. Sin caso, se
-              puede confirmar la llamada pero no se escribe en el módulo. */}
+              puede confirmar la llamada pero no se escribe en el módulo.
+              1.11.5: si no se elige un caso, al confirmar se abre la vista
+              previa para crear uno nuevo (nunca automáticamente). */}
           {onGuardarRegistro ? (
-            <Select
-              label="Caso asociado (opcional)"
-              id="caso-registro-modo-llamada"
-              value={casoDestinoId}
-              onChange={(e) => setCasoDestinoId(e.target.value)}
-              placeholder={
-                casos.length
-                  ? "Elegir un caso para guardar el registro"
-                  : "No hay casos cargados"
-              }
-              options={casos.map((c) => ({
-                value: c.id,
-                label: `${c.nombre || "(sin nombre)"}${c.localidad ? ` · ${c.localidad}` : ""}`,
-              }))}
-            />
+            <>
+              <Select
+                label="Caso asociado (opcional)"
+                id="caso-registro-modo-llamada"
+                value={casoDestinoId}
+                onChange={(e) => setCasoDestinoId(e.target.value)}
+                placeholder={
+                  casos.length
+                    ? "Elegir un caso para guardar el registro"
+                    : "No hay casos cargados"
+                }
+                options={casos.map((c) => ({
+                  value: c.id,
+                  label: `${c.nombre || "(sin nombre)"}${c.localidad ? ` · ${c.localidad}` : ""}`,
+                }))}
+              />
+              {puedeCrearCaso ? (
+                <p className="text-[11px]" style={{ color: "var(--color-text-muted)" }}>
+                  Si no elegís un caso existente, al confirmar se abre la vista
+                  previa para crear un caso nuevo con su evento.
+                </p>
+              ) : null}
+            </>
           ) : null}
 
           <div className="space-y-1">
@@ -1205,6 +1342,20 @@ export function ModoLlamada({
           </div>
         ) : null}
       </Modal>
+      {/* Vista previa editable (1.11.5): se abre al confirmar la llamada y no
+          crea nada hasta la confirmación explícita del operador. */}
+      <VistaPreviaCaso
+        abrir={previewAbierta}
+        ficha={ficha}
+        config={config}
+        art={art}
+        mapeo={mapeo}
+        creando={creandoCaso}
+        creacion={creacion}
+        onCambiar={actualizarFicha}
+        onCerrar={() => setPreviewAbierta(false)}
+        onCrear={crearCaso}
+      />
     </div>,
     document.body
   );

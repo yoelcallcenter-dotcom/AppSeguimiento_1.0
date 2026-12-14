@@ -17,7 +17,6 @@ import {
   X,
   Type,
   Pencil,
-  GitBranch,
 } from "lucide-react";
 import { Btn } from "../common/Btn";
 import { BtnOutline } from "../common/BtnOutline";
@@ -25,8 +24,6 @@ import { SearchInput } from "../common/SearchInput";
 import { TextArea } from "../common/TextArea";
 import { ConfirmDialog } from "../common/ConfirmDialog";
 import { Modal } from "../common/Modal";
-import { SubPills } from "../common/UINav";
-import { InteractivosView } from "./interactivos/InteractivosView";
 import { sanitizeString } from "../../utils/sanitize";
 import { hoyISO } from "../../utils/dateUtils";
 import { copyToClipboard } from "../../utils/copyToClipboard";
@@ -34,21 +31,12 @@ import { copyToClipboard } from "../../utils/copyToClipboard";
 export function SpeechsView({
   speechs,
   setSpeechs,
-  speechsInteractivos,
-  setSpeechsInteractivos,
   showToast,
   objeciones = [],
   // Release 1.11.0 (§5.3): necesario para fusionar las objeciones que viajan
   // en un archivo importado. Opcional para no romper montajes existentes.
   setObjeciones,
-  // Release 1.11.2: llamadas guardadas del Modo llamada (por speech).
-  llamadasEnCurso = {},
-  setLlamadasEnCurso,
-  // Release 1.11.3: registro confirmado → módulo de casos existente.
-  casos = [],
-  onGuardarRegistro,
 }) {
-  const [modo, setModo] = useState("clasicos");
   const [nuevo, setNuevo] = useState("");
   const [busqueda, setBusqueda] = useState("");
   const [vista, setVista] = useState("grid");
@@ -173,47 +161,8 @@ export function SpeechsView({
     }
   };
 
-  const interactivos = speechsInteractivos || [];
-
   return (
     <div className="space-y-4">
-      <SubPills
-        items={[
-          {
-            id: "clasicos",
-            label: "Clásicos",
-            icon: FileText,
-            badge: speechs.length > 0 ? speechs.length : undefined,
-          },
-          {
-            id: "interactivos",
-            // Release 1.11.0 (§6): renombre visible del módulo
-            // "Speechs Interactivos" → "Asistente de Llamadas".
-            label: "Asistente de Llamadas",
-            icon: GitBranch,
-            badge: interactivos.length > 0 ? interactivos.length : undefined,
-          },
-        ]}
-        active={modo}
-        onSelect={setModo}
-        ariaLabel="Secciones de Speechs"
-        className="mb-1"
-      />
-
-      {modo === "interactivos" ? (
-        <InteractivosView
-          speechs={interactivos}
-          setSpeechs={setSpeechsInteractivos}
-          showToast={showToast}
-          objeciones={objeciones}
-          setObjeciones={setObjeciones}
-          llamadasEnCurso={llamadasEnCurso}
-          setLlamadasEnCurso={setLlamadasEnCurso}
-          casos={casos}
-          onGuardarRegistro={onGuardarRegistro}
-        />
-      ) : (
-        <>
       <div className="flex flex-wrap items-center gap-3">
         <div className="flex-1 min-w-[200px]">
           <SearchInput
@@ -734,8 +683,6 @@ export function SpeechsView({
             </div>
           )        )}
       </Modal>
-        </>
-      )}
     </div>
   );
 }

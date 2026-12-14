@@ -38,6 +38,7 @@ import {
   resumenRegistro,
   formatearValor,
   esCampoDestinoValido,
+  esDestinoSoloFicha,
 } from "../plantillaRegistro";
 
 export const SESION_VERSION = 1;
@@ -143,6 +144,13 @@ export function crearSesion(speech) {
     confirmada: false,
     confirmadaEn: "",
     estadoFinalId: "",
+    // Release 1.11.5: borrador de la ficha de caso y resultado de la última
+    // creación. Se guardan como objetos OPACOS (este módulo no conoce las
+    // reglas de la ficha) para que un fallo, una recarga o un cierre
+    // accidental no pierdan lo recolectado durante el speech. Ninguno de los
+    // dos viaja al historial del caso: son estado de trabajo de la llamada.
+    ficha: null,
+    creacion: null,
   };
 }
 
@@ -493,6 +501,43 @@ export function setNotasSesion(sesion, notas) {
   return tocar(sesion, { notas: String(notas ?? "") });
 }
 
+// ---------------------------------------------------------------------------
+// Ficha de caso y creación (Release 1.11.5)
+// ---------------------------------------------------------------------------
+
+/**
+ * Reemplaza el borrador de ficha. Se persiste junto con la sesión para
+ * conservar los datos si la llamada se interrumpe. Un `null` limpia el
+ * borrador (por ejemplo, al descartar la sesión).
+ */
+export function setFichaSesion(sesion, ficha) {
+  return tocar(sesion, { ficha: esObjeto(ficha) ? { ...ficha } : null });
+}
+
+/**
+ * Actualización PARCIAL del borrador de ficha (campo a campo desde la vista
+ * previa). No toca `creacion`: el estado del intento anterior se mantiene
+ * hasta que la UI lo reemplace de forma explícita.
+ */
+export function actualizarFichaSesion(sesion, cambios = {}) {
+  if (!esObjeto(cambios)) return sesion;
+  const actual = esObjeto(sesion?.ficha) ? sesion.ficha : {};
+  return tocar(sesion, { ficha: { ...actual, ...cambios } });
+}
+
+/** Borra el borrador de ficha (mantiene la sesión y el resto del registro). */
+export function limpiarFichaSesion(sesion) {
+  return tocar(sesion, { ficha: null });
+}
+
+/**
+ * Guarda el resultado de un intento de creación (éxito, duplicado o fallo).
+ * Se conserva para mostrar el error y permitir reintentar sin perder datos.
+ */
+export function setCreacionSesion(sesion, creacion) {
+  return tocar(sesion, { creacion: esObjeto(creacion) ? { ...creacion } : null });
+}
+
 export function registrarConsultada(sesion, id) {
   if (!id || (sesion.consultadas || []).includes(id)) return sesion;
   return tocar(sesion, { consultadas: [...(sesion.consultadas || []), id] });
@@ -572,10 +617,12 @@ export function resumenSesion(speech, sesion) {
 }
 
 /**
- * Mapeo EXPLÍCITO del registro a campos del caso. Sin `campoDestino` no se
- * escribe nada: nunca se completan datos del caso por parecido de nombres.
+ * Mapeo EXPLÍCITO del registro a campos de la ficha/caso. Sin `campoDestino`
+ * no se escribe nada: nunca se completan datos por parecido de nombres.
+ * Incluye los destinos reales del caso y los exclusivos de la ficha 1.11.5
+ * (fecha/descripción de ingreso, partes de la lesión, provincia, etc.).
  */
-export function datosCasoDesdeRegistro(speech, sesion) {
+function mapearRegistro(speech, sesion) {
   const campos = camposRegistroDeSpeech(speech);
   const visibilidad = visibilidadCampos(campos, sesion?.registro || {});
   const datos = {};
@@ -587,6 +634,30 @@ export function datosCasoDesdeRegistro(speech, sesion) {
     datos[campo.campoDestino] = formatearValor(campo, valor);
   });
   return datos;
+}
+
+/**
+ * Mapeo EXPLÍCITO del registro a campos del caso. Sin `campoDestino` no se
+ * escribe nada: nunca se completan datos del caso por parecido de nombres.
+ * Los destinos exclusivos de la ficha se excluyen para no escribir campos que
+ * el caso no conoce (compatibilidad con el flujo 1.11.3).
+ */
+export function datosCasoDesdeRegistro(speech, sesion) {
+  const datos = mapearRegistro(speech, sesion);
+  const soloCaso = {};
+  Object.entries(datos).forEach(([clave, valor]) => {
+    if (!esDestinoSoloFicha(clave)) soloCaso[clave] = valor;
+  });
+  return soloCaso;
+}
+
+/**
+ * Release 1.11.5: igual que `datosCasoDesdeRegistro` pero conserva los destinos
+ * exclusivos de la ficha. La usa `fichaDesdeSesion` para componer ingreso,
+ * lesión, provincia, tags y comentarios sin inferir nada.
+ */
+export function datosFichaDesdeRegistro(speech, sesion) {
+  return mapearRegistro(speech, sesion);
 }
 
 /**
@@ -969,6 +1040,11 @@ export function normalizarSesion(raw, speech) {
     confirmada: Boolean(raw.confirmada),
     confirmadaEn: typeof raw.confirmadaEn === "string" ? raw.confirmadaEn : "",
     estadoFinalId,
+    // 1.11.5: la ficha y el resultado de creación se retoman tal cual (la UI
+    // los normaliza con las reglas vigentes). Sesiones de 1.11.2/1.11.3 no
+    // traen estos campos y quedan en null sin romper el retomado.
+    ficha: esObjeto(raw.ficha) ? { ...raw.ficha } : null,
+    creacion: esObjeto(raw.creacion) ? { ...raw.creacion } : null,
   };
   return { ok: true, sesion, guionCambiado, motivo: "" };
 }
