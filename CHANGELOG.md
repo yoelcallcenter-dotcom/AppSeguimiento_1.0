@@ -7,6 +7,18 @@ Nomenclatura de versiones:
 - 1.0.x — Bug fixes y cambios de UI sin alterar funciones
 - 1.x.0 — Funciones nuevas o correcciones graves
 
+## [1.11.6] - Corrección: error al podar el historial de versiones de notas
+
+### Corregido
+
+- **`saveVersion` ya no reporta `RUNTIME_ERROR`** (`o.default.note_versions.where(...).equals(...).orderBy is not a function`). El podado del historial de una nota usaba `orderBy(...)` sobre una **Collection** de Dexie (`where('noteId').equals(...)`), y `orderBy` sólo existe en **Table**: cada intento de podar tiraba la excepción, se reportaba como error de runtime (operación `saveVersion`) y **el historial nunca se podaba** (crecimiento indefinido de `note_versions`, tope teórico de 50 versiones por nota sin llegar a aplicarse).
+- **Fix**: se usa `sortBy('createdAt')`, que devuelve un array ordenado ASC (más viejo primero), y se borra únicamente el excedente (`length - 50`), conservando siempre las 50 versiones más recientes. El guardado en sí no se veía afectado (el `add` iba antes del fallo), por lo que no hubo pérdida de datos: sólo errores reportados e historial sin límite.
+- **Tests de regresión nuevos** (`src/features/notes/notesStore.versions.test.js`): podado real a 50 conservando las más recientes por fecha, no podar al llegar exactamente al tope, podado incremental bajo escrituras sucesivas y aislamiento por nota. Verificado que con el código viejo los tests fallan (56/62 versiones) y con el fix pasan.
+
+### Calidad
+
+- **Bump a 1.11.6** en `src/core/version.js` (`APP_VERSION`), `package.json` y `package-lock.json`; CHANGELOG (×3 copias byte-idénticas) y README (×3) actualizados; `docsContent.js` regenerado.
+
 ## [1.11.5] - El Asistente de llamadas crea el caso y su evento de calendario
 
 El **Asistente de llamadas** deja de ser un módulo aislado: al confirmar una llamada arma una **ficha del caso** con los datos recolectados durante el speech, la muestra en una **vista previa editable** y, recién con la confirmación explícita del operador, crea el caso en el **módulo existente** y su **evento de calendario** vinculado. Reutiliza `casos`, el repositorio de casos, el historial y el motor de citas: no hay IA, ni una base paralela, ni un segundo formulario de casos.

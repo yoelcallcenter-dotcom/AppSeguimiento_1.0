@@ -58,7 +58,11 @@
 // explícita, crea el caso en el módulo existente + su evento de calendario
 // (idempotente y con recuperación). No hay IA, base paralela ni formulario
 // duplicado de casos.
-export const APP_VERSION = "1.11.5";
+// v1.11.6: corrección del RUNTIME_ERROR en `saveVersion` (notas). El podado
+// del historial usaba `orderBy` sobre una Collection de Dexie —API sólo
+// válida en Table—, así que nunca se podaba y cada guardado reportaba
+// "…orderBy is not a function" con crecimiento indefinido de `note_versions`.
+export const APP_VERSION = "1.11.6";
 
 /** Nombre comercial de la aplicaciÃ³n. */
 export const APP_NAME = "AppSeguimiento";

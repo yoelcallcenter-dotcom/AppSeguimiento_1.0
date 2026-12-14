@@ -6,7 +6,7 @@ Léelo primero en cada sesión. Evita re-explorar la arquitectura en cada tarea.
 ## 1. Identidad del proyecto
 
 - Nombre: **AppSeguimiento** (antes "Seguimiento de Derivaciones" / "Seg. ART"; entradas históricas del CHANGELOG conservan el nombre viejo).
-- Versión actual: **1.11.5** (verificada en `package.json` y `src/core/version.js`).
+- Versión actual: **1.11.6** (verificada en `package.json` y `src/core/version.js`).
 - Framework: React 18 (Create React App, react-scripts 5).
 - Build: `react-scripts build` (webpack). Pre-build genera docs (`scripts/build-docs.js` → `src/docs/docsContent.js`, se regenera solo).
 - Gestor de paquetes: npm.
@@ -432,13 +432,20 @@ real de la tarea lo justifique.
 
 ## 11. Contexto de versión estable
 
-- Versión baseline: **1.11.5** (verificada en `package.json` y `src/core/version.js`).
+- Versión baseline: **1.11.6** (verificada en `package.json` y `src/core/version.js`).
 - Esta versión es la línea base estable de trabajo. No incrementarla ni renombrar la app
   salvo solicitud explícita del usuario.
 - Cambios de versión requieren actualizar como mínimo `package.json`,
   `package-lock.json` y `src/core/version.js`, además de una entrada en
   `src/docs/CHANGELOG.md` (y su copia `public/docs/CHANGELOG.md`), y mantener en sync los
   README (`README.md`, `src/docs/README.md`, `public/docs/README.md`).
+- 1.11.6 = "Corrección: error al podar el historial de versiones de notas": `saveVersion`
+  usaba `orderBy` sobre una Collection de Dexie (API sólo de Table), por lo que cada guardado
+  reportaba `RUNTIME_ERROR` (`note_versions.where(...).equals(...).orderBy is not a function`)
+  y el historial nunca se podaba (>50 versiones por nota). Fix con `sortBy('createdAt')`
+  borrando sólo el excedente. Tests: `notesStore.versions.test.js` (podado real, límite exacto,
+  incremental y aislamiento por nota). Bump a 1.11.6 en `version.js`, `package.json`,
+  `package-lock.json`, CHANGELOG ×3 y README ×3; `docsContent.js` regenerado.
 - 1.11.5 = "El Asistente de llamadas crea el caso y su evento": pestaña principal
   **Asistente** (se quita el duplicado en Útiles → Speechs); ficha del caso armada desde los
   datos del speech (nombre MAYÚSCULAS, teléfono sólo dígitos, localidad `CIUDAD, PROVINCIA`,

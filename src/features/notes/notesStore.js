@@ -98,13 +98,21 @@ export async function saveVersion(noteId, noteData) {
     });
     const count = await appDB.note_versions.where('noteId').equals(noteId).count();
     if (count > 50) {
-      const oldest = await appDB.note_versions
-        .where('noteId').equals(noteId)
-        .orderBy('createdAt')
-        .limit(count - 50)
-        .toArray();
-      if (oldest.length > 0) {
-        await appDB.note_versions.bulkDelete(oldest.map(v => v.id));
+      // 1.11.6 (fix): `orderBy` es un método de Table, NO de Collection. Al
+      // aplicarlo sobre `where().equals(...)` Dexie lanzaba "…orderBy is not a
+      // function" en cada intento de podar el historial (>50 versiones) y el
+      // catch lo reportaba como RUNTIME_ERROR (operación saveVersion), aunque
+      // la versión ya se hubiera guardado: el crecimiento del historial era
+      // silencioso e indefinido. Se usa `sortBy`, que devuelve un array
+      // ordenado ASC por createdAt (más viejo primero) y permite borrar sólo
+      // el excedente sin tocar las 50 versiones nuevas.
+      const ordenadas = await appDB.note_versions
+        .where('noteId')
+        .equals(noteId)
+        .sortBy('createdAt');
+      const masViejas = ordenadas.slice(0, Math.max(0, ordenadas.length - 50));
+      if (masViejas.length > 0) {
+        await appDB.note_versions.bulkDelete(masViejas.map((v) => v.id));
       }
     }
   } catch (error) {

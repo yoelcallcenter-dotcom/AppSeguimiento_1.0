@@ -1,6 +1,6 @@
 # AppSeguimiento
 
-**Versión 1.11.5** — Sistema de gestión de casos ART (aseguradoras de riesgo de trabajo) para seguimiento de derivaciones, diseñado para operadores de call center. Aplicación **offline-first / PWA** con datos 100% locales.
+**Versión 1.11.6** — Sistema de gestión de casos ART (aseguradoras de riesgo de trabajo) para seguimiento de derivaciones, diseñado para operadores de call center. Aplicación **offline-first / PWA** con datos 100% locales.
 
 ## Stack tecnológico
 
@@ -16,6 +16,12 @@
 - **Vitest** + jsdom + fake-indexeddb — testing
 
 ## Características principales
+
+### 1.11.6 — Corrección: error al podar el historial de versiones de notas
+
+- **Fix del `RUNTIME_ERROR` en `saveVersion`** (`note_versions.where(...).equals(...).orderBy is not a function`): el podado del historial de notas usaba `orderBy` sobre una Collection de Dexie (API sólo válida en Table), así que cada guardado reportaba el error y **el historial nunca se recortaba** (crecimiento indefinido más allá del tope de 50 versiones por nota).
+- **Solución**: podado con `sortBy('createdAt')` (orden ASC) borrando sólo el excedente y conservando las 50 versiones más recientes. Sin pérdida de datos: el guardado de la versión ocurría antes del fallo.
+- **Tests de regresión**: podado real a 50 por fecha, límite exacto, escritura incremental y aislamiento por nota (`notesStore.versions.test.js`).
 
 ### 1.11.5 — El Asistente de llamadas crea el caso y su evento de calendario
 

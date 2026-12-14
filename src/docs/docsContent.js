@@ -8,7 +8,7 @@
 
 export const DOC_README = `# AppSeguimiento
 
-**Versión 1.11.5** — Sistema de gestión de casos ART (aseguradoras de riesgo de trabajo) para seguimiento de derivaciones, diseñado para operadores de call center. Aplicación **offline-first / PWA** con datos 100% locales.
+**Versión 1.11.6** — Sistema de gestión de casos ART (aseguradoras de riesgo de trabajo) para seguimiento de derivaciones, diseñado para operadores de call center. Aplicación **offline-first / PWA** con datos 100% locales.
 
 ## Stack tecnológico
 
@@ -24,6 +24,12 @@ export const DOC_README = `# AppSeguimiento
 - **Vitest** + jsdom + fake-indexeddb — testing
 
 ## Características principales
+
+### 1.11.6 — Corrección: error al podar el historial de versiones de notas
+
+- **Fix del \`RUNTIME_ERROR\` en \`saveVersion\`** (\`note_versions.where(...).equals(...).orderBy is not a function\`): el podado del historial de notas usaba \`orderBy\` sobre una Collection de Dexie (API sólo válida en Table), así que cada guardado reportaba el error y **el historial nunca se recortaba** (crecimiento indefinido más allá del tope de 50 versiones por nota).
+- **Solución**: podado con \`sortBy('createdAt')\` (orden ASC) borrando sólo el excedente y conservando las 50 versiones más recientes. Sin pérdida de datos: el guardado de la versión ocurría antes del fallo.
+- **Tests de regresión**: podado real a 50 por fecha, límite exacto, escritura incremental y aislamiento por nota (\`notesStore.versions.test.js\`).
 
 ### 1.11.5 — El Asistente de llamadas crea el caso y su evento de calendario
 
@@ -455,6 +461,18 @@ Nomenclatura de versiones:
 - 1.0.0 — Release principal
 - 1.0.x — Bug fixes y cambios de UI sin alterar funciones
 - 1.x.0 — Funciones nuevas o correcciones graves
+
+## [1.11.6] - Corrección: error al podar el historial de versiones de notas
+
+### Corregido
+
+- **\`saveVersion\` ya no reporta \`RUNTIME_ERROR\`** (\`o.default.note_versions.where(...).equals(...).orderBy is not a function\`). El podado del historial de una nota usaba \`orderBy(...)\` sobre una **Collection** de Dexie (\`where('noteId').equals(...)\`), y \`orderBy\` sólo existe en **Table**: cada intento de podar tiraba la excepción, se reportaba como error de runtime (operación \`saveVersion\`) y **el historial nunca se podaba** (crecimiento indefinido de \`note_versions\`, tope teórico de 50 versiones por nota sin llegar a aplicarse).
+- **Fix**: se usa \`sortBy('createdAt')\`, que devuelve un array ordenado ASC (más viejo primero), y se borra únicamente el excedente (\`length - 50\`), conservando siempre las 50 versiones más recientes. El guardado en sí no se veía afectado (el \`add\` iba antes del fallo), por lo que no hubo pérdida de datos: sólo errores reportados e historial sin límite.
+- **Tests de regresión nuevos** (\`src/features/notes/notesStore.versions.test.js\`): podado real a 50 conservando las más recientes por fecha, no podar al llegar exactamente al tope, podado incremental bajo escrituras sucesivas y aislamiento por nota. Verificado que con el código viejo los tests fallan (56/62 versiones) y con el fix pasan.
+
+### Calidad
+
+- **Bump a 1.11.6** en \`src/core/version.js\` (\`APP_VERSION\`), \`package.json\` y \`package-lock.json\`; CHANGELOG (×3 copias byte-idénticas) y README (×3) actualizados; \`docsContent.js\` regenerado.
 
 ## [1.11.5] - El Asistente de llamadas crea el caso y su evento de calendario
 
