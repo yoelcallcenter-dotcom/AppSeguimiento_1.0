@@ -28,6 +28,7 @@ El editor del **Asistente de llamadas** se reorganiza en **7 pestañas en una so
 - **Nodos con información resumida** (§8): tipo, nombre, resumen, conexiones y validación en el tooltip del nodo; las etapas se distinguen con un tinte propio para leer la jerarquía de un vistazo. Se conservan crear, seleccionar, editar, conectar, desconectar, duplicar, eliminar y propiedades.
 - **Respuestas sugeridas organizadas dentro de Opciones** (§9): por opción aparece su texto con **detección de respuestas idénticas** en el guion (badge de duplicadas + aviso de unificación), las **objeciones** insertables como llaves y un **"Copiar respuesta de otra opción"** para reutilizar texto ya escrito. Comparación literal de texto: **sin IA** ni sugerencias automáticas.
 - **Persistencia sin rupturas** (§11): la estructura del guion no cambió, así que no hay migración ni cambio de formato. Las posiciones guardadas se conservan, los speeches previos siguen abriendo igual (auto-organización al abrir) y **no se modifican registros históricos** (casos, notas ni sus versiones).
+- **Icono de la app renovado**: `public/favicon.ico` pasa a ser el icono nuevo (personas + check en azul) y todo el set se regenera desde ese archivo con `scripts/generate-icons.js`: `favicon.svg` (PNG embebido, ya que no hay vector original; se quitó el `<link rel="mask-icon">`, que exige trazos monocromos), `icon-192/512` (+ versiones *maskable*), `apple-touch-icon` y los 4 *splash*, todos sobre el fondo `#0F1520` de la app.
 
 ### Calidad
 
