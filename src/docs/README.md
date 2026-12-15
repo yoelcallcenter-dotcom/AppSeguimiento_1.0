@@ -17,11 +17,18 @@
 
 ## Características principales
 
-### 1.11.6 — Corrección: error al podar el historial de versiones de notas
+### 1.11.6 — Asistente de llamadas: rediseño del editor y constructor visual
 
+- **Editor en 7 pestañas en UNA sola fila**: General → Etapas y preguntas → Opciones → Módulos → Campos → Planilla de registros → Estados, con *scroll* horizontal si falta ancho (sin reducir textos ni ocultar secciones). "Respuestas sugeridas" pasa a **Opciones**, "Vista previa/validación" queda como **botón de la cabecera** y "Constructor visual" sale de la fila. Ninguna función se pierde.
+- **Constructor visual a pantalla completa**: el botón **Constructor** abre un espacio dedicado (herramientas / lienzo / panel de propiedades); volver al editor no pierde cambios porque todo se edita sobre el mismo modelo con guardado automático.
+- **Diagrama horizontal y auto-organización reescrita**: inicio a la izquierda, etapas con sus preguntas en columnas, ramas en paralelo y finales a la derecha; la organización automática se reescribió para no dejar nodos encimados ni flechas cruzadas y **no toca las conexiones funcionales**. Las flechas se enrutan por canales propias con la etiqueta en el segmento más largo.
+- **Navegación del diagrama**: barra con zoom visible (`−` / `%` / `+`), botón **Ajustar** para encuadrar todo, **centrar el nodo** desde su panel de propiedades y rueda con zoom al puntero; el piso de zoom baja a 12%.
+- **Nodos con información resumida**: tooltip con tipo, nombre, resumen, conexiones y validación, y tinte propio en las etapas para leer la jerarquía. Se mantienen crear, seleccionar, editar, conectar, desconectar, duplicar, eliminar y propiedades.
+- **Respuestas sugeridas dentro de Opciones**: badge y aviso cuando el guion repite el mismo texto, objeciones insertables como llaves y **"Copiar respuesta de otra opción"** para reutilizar lo ya escrito. Sin IA: comparación literal de texto.
+- **Persistencia sin rupturas**: la estructura del guion no cambia (no hay migración), las posiciones guardadas se conservan, los speeches previos abren igual y **no se modifican registros históricos**.
 - **Fix del `RUNTIME_ERROR` en `saveVersion`** (`note_versions.where(...).equals(...).orderBy is not a function`): el podado del historial de notas usaba `orderBy` sobre una Collection de Dexie (API sólo válida en Table), así que cada guardado reportaba el error y **el historial nunca se recortaba** (crecimiento indefinido más allá del tope de 50 versiones por nota).
 - **Solución**: podado con `sortBy('createdAt')` (orden ASC) borrando sólo el excedente y conservando las 50 versiones más recientes. Sin pérdida de datos: el guardado de la versión ocurría antes del fallo.
-- **Tests de regresión**: podado real a 50 por fecha, límite exacto, escritura incremental y aislamiento por nota (`notesStore.versions.test.js`).
+- **Tests de regresión**: podado real a 50 por fecha, límite exacto, escritura incremental y aislamiento por nota (`notesStore.versions.test.js`), más los tests del rediseño (layout horizontal, geometría de flechas, pestañas, vista previa y respuestas sugeridas).
 
 ### 1.11.5 — El Asistente de llamadas crea el caso y su evento de calendario
 

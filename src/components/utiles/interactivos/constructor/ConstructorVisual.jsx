@@ -41,15 +41,20 @@ import { PanelValidacion } from "./PanelValidacion";
 import { SpeechRunner } from "../SpeechRunner";
 
 /**
- * ConstructorVisual.jsx (Release 1.11.1)
+ * ConstructorVisual.jsx (Release 1.11.1 — rediseño 1.11.6: pantalla completa)
  *
- * Novena sección del editor: un lienzo del MISMO guion (etapas/preguntas/
- * opciones). No hay un segundo modelo ni un editor paralelo:
+ * Espacio dedicado del editor: un lienzo del MISMO guion (etapas/preguntas/
+ * opciones). No hay un segundo modelo ni un editor paralelo (§10):
  * - Toda edición llama a los mutadores de `interactiveSpeechModel` y sube por
  *   `onChange`, igual que el editor tradicional (guardado automático).
  * - `speech.layout` guarda solo posiciones (cosmético, opcional).
  * - Los borradores no se bloquean: los errores se muestran y se navegan.
  * - Deshacer/rehacer es local a esta sesión (ver historialSpeech.js).
+ *
+ * Release 1.11.6 (§4): dejó de ser una sección de la grilla del editor y se
+ * abre a pantalla completa desde el botón "Constructor" de la cabecera
+ * (`pantallaCompleta`); al volver, el editor queda en la misma sección y el
+ * modelo ya está guardado.
  *
  * Vista previa: reutiliza `SpeechRunner` con `modo="preview"` sobre el borrador
  * vivo; no persiste nada ni toca el registro de llamadas real.
@@ -62,12 +67,23 @@ const MENSAJE_CONFIRMAR = {
   estado: "Eliminar finalización",
 };
 
+/** Límites de zoom compartidos con el lienzo (12%–200%). */
+const clampZoomLocal = (z) =>
+  // Release 1.11.6 (§7): piso 0.12 (antes 0.25) para que "Ajustar todo"
+  // encuadre guiones largos: cada etapa ocupa columna con sus preguntas.
+  Math.min(2, Math.max(0.12, Math.round(z * 100) / 100));
+
 export function ConstructorVisual({
   speech,
   onChange,
   objeciones = [],
   showToast,
   onVolverAlEditor,
+  // Release 1.11.6 (§4): cuando se abre desde el botón "Constructor" del
+  // editor ocupa TODA la pantalla (overlay fijo) en vez de vivir dentro de
+  // la grilla del editor. El modelo es el mismo y el guardado automático
+  // también: volver no pierde cambios.
+  pantallaCompleta = false,
 }) {
   const guion = useMemo(() => normalizarSpeech(speech) || {}, [speech]);
   const grafo = useMemo(() => construirGrafo(guion), [guion]);
@@ -354,13 +370,42 @@ export function ConstructorVisual({
     );
   };
 
+  // Zoom por botones (Fase 5, §7): el lienzo mide su propio contenedor, así
+  // que basta con escalar el zoom alrededor del centro de la vista.
+  const cambiarZoom = (factor) => {
+    setVista((v) => {
+      const zoom = clampZoomLocal((v.zoom || 1) * factor);
+      const { ancho, alto } = medidas();
+      const cx = ancho / 2;
+      const cy = alto / 2;
+      // Se mantiene fijo el punto central del lienzo al hacer zoom.
+      return {
+        zoom,
+        x: cx - ((cx - v.x) / (v.zoom || 1)) * zoom,
+        y: cy - ((cy - v.y) / (v.zoom || 1)) * zoom,
+      };
+    });
+  };
+
   const barra = (
     <div className="flex flex-wrap items-center gap-1.5">
+      {pantallaCompleta ? (
+        <BtnOutline
+          size="sm"
+          icon={Undo2}
+          onClick={onVolverAlEditor}
+          ariaLabel="Volver al editor tradicional"
+          title="Volver al editor tradicional (los cambios quedan guardados)"
+        >
+          Volver al editor
+        </BtnOutline>
+      ) : null}
       <BtnOutline
         size="sm"
         icon={LayoutDashboard}
         onClick={autoOrganizar}
         ariaLabel="Auto-organizar"
+        title="Reorganizar el diagrama en orientación horizontal"
       >
         Auto-organizar
       </BtnOutline>
@@ -395,6 +440,54 @@ export function ConstructorVisual({
       >
         Probar recorrido
       </Btn>
+
+      {/* §7: navegación del diagrama — zoom visible, ajustar a pantalla y
+          encuadre general. Centrar el nodo seleccionado vive en el panel de
+          propiedades (ya enfoca el nodo). */}
+      <span
+        className="flex items-center gap-0.5 ml-2 px-1 rounded"
+        style={{
+          border: "1px solid var(--color-border)",
+          backgroundColor: "var(--color-surface)",
+        }}
+      >
+        <button
+          type="button"
+          onClick={() => cambiarZoom(1 / 1.2)}
+          aria-label="Alejar"
+          title="Alejar"
+          className="px-1.5 py-0.5 rounded hover:bg-white/5 transition-colors"
+          style={{ color: "var(--color-text-muted)" }}
+        >
+          −
+        </button>
+        <span
+          className="text-[10px] tabular-nums w-[38px] text-center"
+          style={{ color: "var(--color-text-muted)" }}
+          aria-live="polite"
+        >
+          {Math.round((vista.zoom || 1) * 100)}%
+        </span>
+        <button
+          type="button"
+          onClick={() => cambiarZoom(1.2)}
+          aria-label="Acercar"
+          title="Acercar"
+          className="px-1.5 py-0.5 rounded hover:bg-white/5 transition-colors"
+          style={{ color: "var(--color-text-muted)" }}
+        >
+          +
+        </button>
+      </span>
+      <BtnOutline
+        size="sm"
+        onClick={() => handleVista({ ajustar: true })}
+        ariaLabel="Ajustar a pantalla"
+        title="Ajustar todo el diagrama al espacio disponible"
+      >
+        Ajustar
+      </BtnOutline>
+
       <span
         className="ml-auto text-[10px]"
         style={{ color: "var(--color-text-muted)" }}
@@ -402,7 +495,7 @@ export function ConstructorVisual({
         {grafo.nodos.length} nodos · {diagnosticos.filter((d) => d.severidad === "error").length}{" "}
         error(es)
       </span>
-      {onVolverAlEditor ? (
+      {!pantallaCompleta && onVolverAlEditor ? (
         <BtnOutline size="sm" onClick={onVolverAlEditor}>
           Editor tradicional
         </BtnOutline>
@@ -410,70 +503,134 @@ export function ConstructorVisual({
     </div>
   );
 
+  const panelLateral = (
+    <div className="space-y-2">
+      <div
+        className="rounded-lg p-3"
+        style={{
+          backgroundColor: "var(--color-surface)",
+          border: "1px solid var(--color-border)",
+        }}
+      >
+        <PanelPropiedades
+          speech={guion}
+          nodo={nodo}
+          diagnostico={
+            nodo ? diagnosticosPorNodo[nodo.key] || null : null
+          }
+          onAplicar={aplicar}
+          onSeleccionarKey={enfocarNodo}
+          onPedirEliminar={pedirEliminar}
+          onEjecutarPreview={() => setPreview(true)}
+        />
+      </div>
+
+      <div
+        className="rounded-lg p-3"
+        style={{
+          backgroundColor: "var(--color-surface)",
+          border: "1px solid var(--color-border)",
+        }}
+      >
+        <PanelValidacion
+          diagnosticos={diagnosticos}
+          onIrANodo={irADiagnostico}
+          onEjecutarPreview={() => setPreview(true)}
+          puedeEjecutar={
+            diagnosticos.filter((d) => d.severidad === "error").length === 0
+          }
+        />
+      </div>
+    </div>
+  );
+
+  // Área B: el lienzo. En pantalla completa ocupa el alto restante de la
+  // ventana; en modo sección mantiene la grilla original (alto por defecto).
+  const lienzo = (
+    <div ref={lienzoRef} className={pantallaCompleta ? "flex-1 min-h-0" : ""}>
+      <LienzoFlujo
+        grafo={grafo}
+        posiciones={posicionesBase}
+        vista={vista}
+        seleccion={nodo}
+        conectando={conectando}
+        diagnosticosPorNodo={diagnosticosPorNodo}
+        onSeleccionarNodo={seleccionarNodo}
+        onFondo={() => {
+          setSeleccionKey(null);
+          setConectando(null);
+        }}
+        onMoverNodo={moverNodo}
+        onVista={handleVista}
+        onPuerto={iniciarConexion}
+        onDesconectar={desconectar}
+        onCancelarConexion={() => setConectando(null)}
+        alto={pantallaCompleta ? "100%" : undefined}
+        pantallaCompleta={pantallaCompleta}
+      />
+    </div>
+  );
+
+  // Release 1.11.6 (§4): A (herramientas) + B (lienzo) + C (propiedades).
+  // En pantalla completa el lienzo toma TODO el alto disponible y el panel
+  // lateral queda a la derecha sin tapar conexiones (es columna propia).
+  if (pantallaCompleta) {
+    return (
+      <>
+        <div
+          className="flex flex-wrap items-center gap-1.5 p-2 shrink-0"
+          style={{
+            backgroundColor: "var(--color-surface)",
+            borderBottom: "1px solid var(--color-border)",
+          }}
+        >
+          <span
+            className="text-[11px] font-semibold mr-1"
+            style={{ color: "var(--color-text)" }}
+          >
+            Constructor visual
+          </span>
+          {barra}
+        </div>
+
+        <div className="flex-1 min-h-0 flex flex-col lg:flex-row gap-2 p-2">
+          {lienzo}
+          <div className="lg:w-[320px] shrink-0 overflow-y-auto">
+            {panelLateral}
+          </div>
+        </div>
+
+        <ConfirmDialog
+          open={confirmacion !== null}
+          title={confirmacion ? MENSAJE_CONFIRMAR[confirmacion.tipo] : "Eliminar"}
+          message={mensajeConfirmacion()}
+          confirmLabel="Eliminar"
+          confirmColor="var(--color-danger)"
+          onConfirm={confirmarEliminacion}
+          onCancel={() => setConfirmacion(null)}
+        />
+
+        {preview ? (
+          <SpeechRunner
+            speech={guion}
+            objeciones={objeciones}
+            modo="preview"
+            onClose={() => setPreview(false)}
+          />
+        ) : null}
+      </>
+    );
+  }
+
   return (
     <div className="space-y-2">
       {barra}
 
+      {/* Modo sección (compatibilidad 1.11.1): misma grilla de siempre,
+          ahora reutilizando los mismos nodos de render que el modo completo. */}
       <div className="grid grid-cols-1 lg:grid-cols-[1fr_320px] gap-3 items-start">
-        <div ref={lienzoRef}>
-          <LienzoFlujo
-            grafo={grafo}
-            posiciones={posicionesBase}
-            vista={vista}
-            seleccion={nodo}
-            conectando={conectando}
-            diagnosticosPorNodo={diagnosticosPorNodo}
-            onSeleccionarNodo={seleccionarNodo}
-            onFondo={() => {
-              setSeleccionKey(null);
-              setConectando(null);
-            }}
-            onMoverNodo={moverNodo}
-            onVista={handleVista}
-            onPuerto={iniciarConexion}
-            onDesconectar={desconectar}
-            onCancelarConexion={() => setConectando(null)}
-          />
-        </div>
-
-        <div className="space-y-2">
-          <div
-            className="rounded-lg p-3"
-            style={{
-              backgroundColor: "var(--color-surface)",
-              border: "1px solid var(--color-border)",
-            }}
-          >
-            <PanelPropiedades
-              speech={guion}
-              nodo={nodo}
-              diagnostico={
-                nodo ? diagnosticosPorNodo[nodo.key] || null : null
-              }
-              onAplicar={aplicar}
-              onSeleccionarKey={enfocarNodo}
-              onPedirEliminar={pedirEliminar}
-              onEjecutarPreview={() => setPreview(true)}
-            />
-          </div>
-
-          <div
-            className="rounded-lg p-3"
-            style={{
-              backgroundColor: "var(--color-surface)",
-              border: "1px solid var(--color-border)",
-            }}
-          >
-            <PanelValidacion
-              diagnosticos={diagnosticos}
-              onIrANodo={irADiagnostico}
-              onEjecutarPreview={() => setPreview(true)}
-              puedeEjecutar={
-                diagnosticos.filter((d) => d.severidad === "error").length === 0
-              }
-            />
-          </div>
-        </div>
+        {lienzo}
+        {panelLateral}
       </div>
 
       <ConfirmDialog

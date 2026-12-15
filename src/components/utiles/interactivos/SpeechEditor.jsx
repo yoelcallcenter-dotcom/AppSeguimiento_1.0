@@ -1,22 +1,27 @@
 /**
- * SpeechEditor.jsx (Release 1.11.0 — rediseño §4: editor en 8 secciones)
+ * SpeechEditor.jsx (Release 1.11.0 — rediseño 1.11.6: editor en 7 pestañas)
  *
  * Por qué cambió: la 1.10.x tenía una vista única (árbol + panel de paso +
  * opciones planas v1). La 1.11.0 agrega preguntas con ramificaciones,
  * respuestas sugeridas, campos de registro, estados finales, módulos y reglas
  * operativas: todo eso no cabía en una sola vista. Ahora un segmented control
  * (patrón LiquidacionesConfig: role="tablist"/"tab"/"tabpanel") divide el
- * editor en 8 secciones:
+ * editor. Release 1.11.6 (§2): las pestañas quedan en el orden definitivo
+ * del spec, en UNA sola fila con scroll horizontal si falta ancho:
  *
  *   1. General              — metadata del guion + reglas operativas (§8)
  *   2. Etapas y preguntas   — árbol + speech + preguntas/opciones (DEFAULT)
  *   3. Opciones             — acción, registro, aclaración, cierre,
- *                             asignaciones (§2.2/§2.5)
- *   4. Respuestas sugeridas — qué dice el operador por opción (§2.3)
- *   5. Módulos              — módulos transversales + catálogo de objeciones (§2.4)
- *   6. Campos               — campos de registro de la etapa (8 tipos, §3)
+ *                             asignaciones y RESPUESTA SUGERIDA por opción
+ *                             (§2.2/§2.3/§2.5; aquí se concentra el §9)
+ *   4. Módulos              — módulos transversales + catálogo de objeciones (§2.4)
+ *   5. Campos               — campos de registro de la etapa (8 tipos, §3)
+ *   6. Planilla de registros— campos a nivel guion con condiciones (1.11.3)
  *   7. Estados              — estados finales configurables por guion (§2.5)
- *   8. Vista previa/validación — recorrido renderizado + conteo del checklist
+ *
+ * La vista previa/validación dejó de ser pestaña (§2) y ahora es un botón
+ * de la cabecera con `mostrarVistaPrevia`: muestra el mismo contenido de
+ * antes, sin perder ninguna función.
  *
  * Decisiones de diseño (y por qué):
  * - Borrador SIEMPRE guardable (§4): cada edición llama a onChange de
@@ -48,7 +53,7 @@
  * repetido entre la cabecera y una sección solo coincidiría si el usuario
  * está en esa sección; los tests existentes usan la sección default.
  */
-import React, { useMemo, useState, useRef } from "react";
+import React, { useMemo, useState, useRef, useEffect } from "react";
 import {
   ArrowLeft,
   Plus,
@@ -63,7 +68,8 @@ import {
   Settings,
   GitBranch,
   GitFork,
-  MessageSquare,
+  // MessageSquare se retiró en 1.11.6: la pestaña "Respuestas sugeridas"
+  // dejó de existir (su edición vive en "Opciones").
   BookOpen,
   ClipboardList,
   Flag,
@@ -121,21 +127,28 @@ import { FlowTree } from "./FlowTree";
 import { ConstructorVisual } from "./constructor/ConstructorVisual";
 import { PlantillaRegistroEditor } from "./PlantillaRegistroEditor";
 
-/** Secciones del editor (§4), en el orden del spec. */
+/**
+ * Secciones del editor (§4), en el orden definitivo del spec 1.11.6:
+ * General → Etapas y preguntas → Opciones → Módulos → Campos → Planilla de
+ * registros → Estados: exactamente las 7 pestañas del spec 1.11.6 §2.
+ *
+ * Release 1.11.6: la sección "Constructor visual" SALE de la fila de
+ * pestañas y pasa a ser un espacio dedicado a pantalla completa abierto con
+ * un botón propio (§4 del spec). Así la fila queda estable y el constructor
+ * deja de sentirse una sección secundaria. "Respuestas sugeridas" también
+ * sale de la fila: su edición vive dentro de "Opciones" (§9), y "Vista
+ * previa/validación" pasa a botón de la cabecera. Ninguna función se pierde.
+ */
 const SECCIONES = [
   { id: "general", etiqueta: "General", icon: Settings },
   { id: "etapas", etiqueta: "Etapas y preguntas", icon: GitBranch },
   { id: "opciones", etiqueta: "Opciones", icon: GitFork },
-  { id: "respuestas", etiqueta: "Respuestas sugeridas", icon: MessageSquare },
   { id: "modulos", etiqueta: "Módulos", icon: BookOpen },
   { id: "campos", etiqueta: "Campos", icon: ClipboardList },
   // Release 1.11.3: campos a nivel speech (plantilla) con condiciones y mapeo.
-  { id: "plantilla", etiqueta: "Plantilla de registro", icon: ClipboardList },
+  // El spec 1.11.6 la llama "Planilla de registros": mismo módulo, mismo id.
+  { id: "plantilla", etiqueta: "Planilla de registros", icon: ClipboardList },
   { id: "estados", etiqueta: "Estados", icon: Flag },
-  { id: "vista", etiqueta: "Vista previa/validación", icon: Eye },
-  // Release 1.11.1: novena sección. Es una VISTA del mismo guion, no un
-  // editor alternativo: comparte `onChange` y la validación de las otras.
-  { id: "constructor", etiqueta: "Constructor visual", icon: Network },
 ];
 
 const etiquetaPaso = (speech, paso, index) => {
@@ -174,6 +187,16 @@ export function SpeechEditor({
   // `seccion` default = "Etapas y preguntas": es la sección de trabajo
   // principal y mantiene visibles árbol + panel para los flujos existentes.
   const [seccion, setSeccion] = useState("etapas");
+  // Release 1.11.6 (§4): el constructor visual deja de ser una pestaña y se
+  // abre en un espacio dedicado a pantalla completa. `constructorAbierto` no
+  // altera `seccion`: al cerrarlo el editor vuelve exactamente donde estaba
+  // y, como el constructor edita el MISMO modelo con guardado automático, no
+  // se pierde ningún cambio.
+  const [constructorAbierto, setConstructorAbierto] = useState(false);
+  // Release 1.11.6 (§2): la vista previa/validación dejó de ser pestaña y
+  // ahora se abre con un botón de la cabecera. Mientras esté activa
+  // reemplaza al panel de la sección (mismo contenido de antes).
+  const [mostrarVistaPrevia, setMostrarVistaPrevia] = useState(false);
   const [pasoId, setPasoId] = useState(
     speech.startStepId || (speech.steps || [])[0]?.id || null
   );
@@ -181,8 +204,22 @@ export function SpeechEditor({
   const [destinoElim, setDestinoElim] = useState("");
   const [busquedaObj, setBusquedaObj] = useState("");
   const [ultimaLlave, setUltimaLlave] = useState(null);
+  // Release 1.11.6 (§9): por cada opción, la opción de ORIGEN elegida en el
+  // select "copiar respuesta de otra opción" (reutilización sin IA).
+  const [copiaOrigen, setCopiaOrigen] = useState({});
   const contenidoRef = useRef(null);
+  // Release 1.11.6 (§2): ref de la fila de pestañas para mantener visible la
+  // sección activa cuando la fila hace scroll horizontal.
+  const tablistRef = useRef(null);
   const { copiar, copiado } = useClipboard();
+
+  // Mantiene a la vista la pestaña activa (sólo cuando hay scroll: en pantallas
+  // anchas no hace nada). `inline: "nearest"` evita saltos bruscos.
+  useEffect(() => {
+    const fila = tablistRef.current;
+    const activa = fila?.querySelector('[aria-selected="true"]');
+    activa?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+  }, [seccion]);
 
   // Fuente de LECTURA: normalización defensiva v1→v2 (idempotente y no
   // destructiva; el primer guardado deja el guion en forma nueva).
@@ -216,6 +253,25 @@ export function SpeechEditor({
     )
   );
   const totalPreguntas = steps.reduce((n, s) => n + preguntasDe(s).length, 0);
+
+  // Release 1.11.6 (§9): respuestas sugeridas de TODO el guion indexadas por
+  // texto normalizado (minúsculas, sin puntuación ni espacios repetidos). Sirve
+  // para detectar duplicados y para ofrecer reutilización entre etapas.
+  // Es comparación literal de texto: sin IA ni sugerencias automáticas.
+  const respuestasPorTexto = useMemo(() => {
+    const mapa = new Map();
+    steps.forEach((s, i) => {
+      preguntasDe(s).forEach((pr) => {
+        (Array.isArray(pr.opciones) ? pr.opciones : []).forEach((op) => {
+          const clave = normalizarTexto(op.respuestaSugerida);
+          if (!clave) return;
+          if (!mapa.has(clave)) mapa.set(clave, []);
+          mapa.get(clave).push({ op, etapa: etiquetaPaso(guion, s, i) });
+        });
+      });
+    });
+    return mapa;
+  }, [steps, guion]);
 
   const opcionesDestino = steps.map((s, i) => ({
     value: s.id,
@@ -387,8 +443,10 @@ export function SpeechEditor({
   );
 
   // --- Contenido de cada sección (una visible a la vez) -------------------
-  const renderSeccion = () => {
-    if (seccion === "general") {
+  // Release 1.11.6 (§2): `activo` permite mostrar la vista previa (que ya no
+  // es pestaña) sobre la sección seleccionada, sin duplicar su contenido.
+  const renderSeccion = (activo = seccion) => {
+    if (activo === "general") {
       return (
         <div className="space-y-3">
           <div
@@ -460,7 +518,7 @@ export function SpeechEditor({
         </div>
       );
     }
-    if (seccion === "etapas") {
+    if (activo === "etapas") {
       if (!paso) return sinPasoMsg;
       return (
         <>
@@ -784,7 +842,7 @@ export function SpeechEditor({
         </>
       );
     }
-    if (seccion === "opciones") {
+    if (activo === "opciones") {
       if (!paso) return sinPasoMsg;
       if (!opcionesPlanas.length) {
         return (
@@ -800,13 +858,40 @@ export function SpeechEditor({
       return (
         <div className="space-y-3">
           <div className="text-[11px]" style={{ color: "var(--color-text-muted)" }}>
-            Acción, registro, aclaración y cierre de cada opción (§2.2/§2.5). El
-            texto y el destino se editan en &quot;Etapas y preguntas&quot;.
+            Acción, respuesta sugerida, registro, aclaración y cierre de cada
+            opción (§2.2/§2.3/§2.5). El texto y el destino se editan en
+            &quot;Etapas y preguntas&quot;.
           </div>
           {opcionesPlanas.map(({ op, pr }) => {
             const j = Math.max(
               0,
               opcionesPlanas.findIndex((x) => x.op.id === op.id)
+            );
+            // Release 1.11.6 (§9): duplicados (mismo texto en otra opción) y
+            // candidatas de reutilización (respuesta de otra opción para
+            // copiarla). Comparación literal, sin IA.
+            const claveRespuesta = normalizarTexto(op.respuestaSugerida);
+            const duplicadas = claveRespuesta
+              ? (respuestasPorTexto.get(claveRespuesta) || []).filter(
+                  (x) => x.op.id !== op.id
+                )
+              : [];
+            const candidatas = [];
+            steps.forEach((s, i) => {
+              preguntasDe(s).forEach((pr2) => {
+                (Array.isArray(pr2.opciones) ? pr2.opciones : []).forEach((o) => {
+                  const texto = normalizarTexto(o.respuestaSugerida);
+                  if (o.id === op.id || !texto) return;
+                  candidatas.push({
+                    value: o.id,
+                    label: `${texto.slice(0, 40)} — ${etiquetaPaso(guion, s, i)}`,
+                    respuesta: o.respuestaSugerida,
+                  });
+                });
+              });
+            });
+            const origen = candidatas.find(
+              (c) => c.value === (copiaOrigen[op.id] || "")
             );
             return (
               <div
@@ -842,6 +927,116 @@ export function SpeechEditor({
                     aria-label={`Opción ${j + 1} acción`}
                   />
                 </Field>
+
+                {/* Release 1.11.6 (§9): respuesta sugerida, ahora DENTRO de
+                    "Opciones" (la pestaña propia salió de la fila, §2). El
+                    bloque se organiza solo: texto, aviso de duplicado en el
+                    guion, objeciones para insertar y copia desde otra opción.
+                    Detección y reutilización por texto literal, sin IA. */}
+                <div
+                  className="space-y-1.5 rounded-lg p-2"
+                  style={{
+                    backgroundColor: "var(--color-bg)",
+                    border: "1px solid var(--color-border)",
+                  }}
+                >
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <span
+                      className="text-[10px] font-bold uppercase tracking-wider"
+                      style={{ color: "var(--color-text-muted)" }}
+                    >
+                      Respuesta sugerida (§2.3)
+                    </span>
+                    {duplicadas.length > 0 && (
+                      <span
+                        className="pill-sm font-bold"
+                        title={`Igual a: ${duplicadas
+                          .map((d) => `${d.etapa} — ${d.op.texto || "(sin texto)"}`)
+                          .join(" · ")}`}
+                        style={{
+                          backgroundColor:
+                            "color-mix(in srgb, var(--color-warning) 15%, transparent)",
+                          color: "var(--color-warning)",
+                        }}
+                      >
+                        {duplicadas.length} duplicada
+                        {duplicadas.length !== 1 ? "s" : ""}
+                      </span>
+                    )}
+                  </div>
+                  <TextArea
+                    rows={2}
+                    value={op.respuestaSugerida || ""}
+                    onChange={(e) =>
+                      onChange(
+                        actualizarOpcion(guion, paso.id, op.id, {
+                          respuestaSugerida: e.target.value,
+                        })
+                      )
+                    }
+                    placeholder="Qué le decís al trabajador..."
+                    aria-label={`Opción ${j + 1} respuesta sugerida`}
+                    className="w-full"
+                  />
+                  {duplicadas.length > 0 && (
+                    <div
+                      className="text-[11px]"
+                      style={{ color: "var(--color-warning)" }}
+                    >
+                      Texto idéntico en {duplicadas.length} opción
+                      {duplicadas.length !== 1 ? "es" : ""} de{" "}
+                      {duplicadas.map((d) => d.etapa).join(", ")}. Unificá si
+                      dicen lo mismo.
+                    </div>
+                  )}
+                  <div className="space-y-1.5">
+                    <div
+                      className="text-[10px] font-bold uppercase tracking-wider"
+                      style={{ color: "var(--color-text-muted)" }}
+                    >
+                      Objeciones — insertar en la respuesta
+                    </div>
+                    {chipsObjeciones(
+                      (obj) => insertarLlaveEnRespuesta(op, obj),
+                      " en respuesta"
+                    )}
+                  </div>
+                  {/* Reutilización (§9): traer la respuesta de otra opción
+                      del guion en vez de reescribirla a mano. */}
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <Select
+                      value={copiaOrigen[op.id] || ""}
+                      onChange={(e) =>
+                        setCopiaOrigen((m) => ({ ...m, [op.id]: e.target.value }))
+                      }
+                      options={candidatas}
+                      placeholder="— Copiar respuesta de otra opción —"
+                      aria-label={`Opción ${j + 1} copiar respuesta de`}
+                      className="flex-1"
+                    />
+                    <Btn
+                      size="sm"
+                      icon={Copy}
+                      disabled={!origen}
+                      title={
+                        origen
+                          ? `Usar la respuesta de: ${origen.label}`
+                          : "Elegí primero una opción origen"
+                      }
+                      onClick={() => {
+                        if (!origen) return;
+                        onChange(
+                          actualizarOpcion(guion, paso.id, op.id, {
+                            respuestaSugerida: origen.respuesta,
+                          })
+                        );
+                        setCopiaOrigen((m) => ({ ...m, [op.id]: "" }));
+                      }}
+                    >
+                      Copiar
+                    </Btn>
+                  </div>
+                </div>
 
                 <Field label="Datos a registrar">
                   <TextInput
@@ -1011,82 +1206,12 @@ export function SpeechEditor({
         </div>
       );
     }
-    if (seccion === "respuestas") {
-      if (!paso) return sinPasoMsg;
-      if (!opcionesPlanas.length) {
-        return (
-          <div
-            className="text-sm py-8 text-center"
-            style={{ color: "var(--color-text-muted)" }}
-          >
-            Esta etapa no tiene opciones. Agregá una en &quot;Etapas y
-            preguntas&quot;.
-          </div>
-        );
-      }
-      return (
-        <div className="space-y-3">
-          <div className="text-[11px]" style={{ color: "var(--color-text-muted)" }}>
-            Qué dice el operador al elegir cada opción (§2.3). Se muestra en el
-            área de respuesta del modo ejecución, con las llaves {`{OBJECION}`}
-            resueltas.
-          </div>
-          {opcionesPlanas.map(({ op }) => {
-            const j = Math.max(
-              0,
-              opcionesPlanas.findIndex((x) => x.op.id === op.id)
-            );
-            return (
-              <div
-                key={op.id}
-                className="rounded-lg p-2 space-y-2"
-                style={{
-                  backgroundColor: "var(--color-bg)",
-                  border: "1px solid var(--color-border)",
-                }}
-              >
-                <div
-                  className="text-xs font-semibold"
-                  style={{ color: "var(--color-accent)" }}
-                >
-                  Opción {j + 1}: {op.texto || "(sin texto)"}
-                </div>
-                <Field label="Respuesta sugerida">
-                  <TextArea
-                    rows={2}
-                    value={op.respuestaSugerida || ""}
-                    onChange={(e) =>
-                      onChange(
-                        actualizarOpcion(guion, paso.id, op.id, {
-                          respuestaSugerida: e.target.value,
-                        })
-                      )
-                    }
-                    placeholder="Qué le decís al trabajador..."
-                    aria-label={`Opción ${j + 1} respuesta sugerida`}
-                    className="w-full"
-                  />
-                </Field>
-                <div className="space-y-1.5">
-                  <div
-                    className="text-[10px] font-bold uppercase tracking-wider"
-                    style={{ color: "var(--color-text-muted)" }}
-                  >
-                    Objeciones — insertar en la respuesta
-                  </div>
-                  {chipsObjeciones(
-                    (obj) => insertarLlaveEnRespuesta(op, obj),
-                    " en respuesta"
-                  )}
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      );
-    }
+    // Release 1.11.6 (§2/§9): la sección "Respuestas sugeridas" se retiró
+    // de la fila de pestañas. Su contenido (respuesta sugerida, objeciones
+    // y datos de la opción) ya vive —y se mejora— dentro de "Opciones", así
+    // que no se pierde ninguna función.
 
-    if (seccion === "modulos") {
+    if (activo === "modulos") {
       return (
         <div className="space-y-4">
           <div className="space-y-1">
@@ -1234,7 +1359,7 @@ export function SpeechEditor({
         </div>
       );
     }
-    if (seccion === "campos") {
+    if (activo === "campos") {
       if (!paso) return sinPasoMsg;
       return (
         <div className="space-y-3">
@@ -1382,7 +1507,7 @@ export function SpeechEditor({
 
     // Release 1.11.3: plantilla de registro a nivel speech. Es una vista del
     // mismo guion; el editor de campos por etapa sigue en la sección anterior.
-    if (seccion === "plantilla") {
+    if (activo === "plantilla") {
       return (
         <PlantillaRegistroEditor
           speech={guion}
@@ -1392,7 +1517,7 @@ export function SpeechEditor({
       );
     }
 
-    if (seccion === "estados") {
+    if (activo === "estados") {
       return (
         <div className="space-y-3">
           <div className="flex items-center justify-between gap-2 flex-wrap">
@@ -1456,9 +1581,10 @@ export function SpeechEditor({
         </div>
       );
     }
-    // Sección 8: vista previa del recorrido + conteo del checklist (§4.2).
-    // El detalle de errores/advertencias vive en la lista SIEMPRE visible
-    // de la cabecera; acá solo se agregan el conteo y el render del guion.
+    // Vista previa del recorrido + conteo del checklist (§4.2). Release
+    // 1.11.6 (§2): ya no es pestaña; la abre el botón de la cabecera y aquí
+    // actúa como caso por defecto de `activo`. El detalle de errores y
+    // advertencias vive en la lista SIEMPRE visible de la cabecera.
     return (
       <div className="space-y-3">
         <div className="flex flex-wrap items-center gap-2">
@@ -1628,6 +1754,41 @@ export function SpeechEditor({
             <Check size={13} /> Listo para ejecutar
           </span>
         )}
+        {/* Release 1.11.6 (§2): la vista previa/validación dejó de ser
+            pestaña y vive en la cabecera como toggle. Muestra el mismo
+            contenido de antes (recorrido renderizado + conteo del checklist)
+            sin ocupar un lugar en la fila de secciones. */}
+        <BtnOutline
+          onClick={() => setMostrarVistaPrevia((v) => !v)}
+          icon={Eye}
+          size="sm"
+          aria-pressed={mostrarVistaPrevia}
+          aria-label="Vista previa y validación"
+          title="Ver el recorrido del guion y el conteo de validación"
+          style={
+            mostrarVistaPrevia
+              ? {
+                  backgroundColor: "color-mix(in srgb, var(--color-accent) 15%, transparent)",
+                  color: "var(--color-accent)",
+                  borderColor: "var(--color-accent)",
+                }
+              : undefined
+          }
+        >
+          Vista previa
+        </BtnOutline>
+        {/* Release 1.11.6 (§4): acceso claro al espacio dedicado de
+            diagramación. No cambia de sección: abre el overlay a pantalla
+            completa y, al cerrar, el editor queda donde estaba. */}
+        <BtnOutline
+          onClick={() => setConstructorAbierto(true)}
+          icon={Network}
+          size="sm"
+          aria-label="Abrir constructor visual"
+          title="Abrir el constructor visual en pantalla completa"
+        >
+          Constructor
+        </BtnOutline>
         <Btn
           onClick={() => onEjecutar(guion.id)}
           icon={Play}
@@ -1678,6 +1839,12 @@ export function SpeechEditor({
     ) : null;
 
   const seccionActual = SECCIONES.find((s) => s.id === seccion) || SECCIONES[1];
+  // Release 1.11.6 (§2): con la vista previa abierta (botón de la cabecera)
+  // se muestra ese panel en lugar del de la pestaña activa; la pestaña sigue
+  // marcada para que al volver el usuario sepa dónde quedó.
+  const contenidoSeccion = renderSeccion(
+    mostrarVistaPrevia ? "vista" : seccion
+  );
 
   return (
     <div className="space-y-3">
@@ -1700,14 +1867,20 @@ export function SpeechEditor({
         Borrador guardado automáticamente: cada cambio se persiste al instante.
       </div>
 
-      {/* 9 secciones (patrón LiquidacionesConfig). */}
+      {/* 7 secciones en UNA sola fila (spec 1.11.6 §2): con ancho
+          insuficiente la fila hace scroll horizontal en lugar de romper en
+          dos líneas. Los botones no se encogen (`shrink-0`) para que las
+          etiquetas sigan legibles; la pestaña activa queda visible con
+          `scrollIntoView`. */}
       <div
         role="tablist"
         aria-label="Secciones del editor"
-        className="flex flex-wrap gap-1 p-1 rounded-lg"
+        ref={tablistRef}
+        className="flex flex-nowrap gap-1 p-1 rounded-lg overflow-x-auto"
         style={{
           backgroundColor: "var(--color-bg)",
           border: "1px solid var(--color-border)",
+          scrollbarWidth: "thin",
         }}
       >
         {SECCIONES.map(({ id, etiqueta, icon: Icon }) => (
@@ -1716,13 +1889,20 @@ export function SpeechEditor({
             type="button"
             role="tab"
             aria-selected={seccion === id}
-            onClick={() => setSeccion(id)}
-            className="btn-base btn-sm flex items-center gap-1.5"
+            data-seccion={id}
+            onClick={() => {
+              // Release 1.11.6 (§2): elegir una sección cierra la vista
+              // previa (que es un panel alternativo, no una pestaña).
+              setSeccion(id);
+              setMostrarVistaPrevia(false);
+            }}
+            className="btn-base btn-sm flex items-center gap-1.5 shrink-0 transition-colors"
             style={
               seccion === id
                 ? {
                     backgroundColor: "var(--color-accent)",
                     color: "var(--color-text-on-accent)",
+                    boxShadow: "0 1px 4px color-mix(in srgb, var(--color-accent) 40%, transparent)",
                   }
                 : { color: "var(--color-text-muted)", backgroundColor: "transparent" }
             }
@@ -1733,20 +1913,14 @@ export function SpeechEditor({
         ))}
       </div>
 
-      {seccion === "constructor" ? (
-        // Release 1.11.1: el constructor ocupa el ancho completo (sin FlowTree)
-        // porque ya dibuja la estructura del guion con navegación propia.
-        <div role="tabpanel" aria-label={seccionActual.etiqueta}>
-          <ConstructorVisual
-            speech={guion}
-            onChange={onChange}
-            objeciones={objeciones}
-            showToast={showToast}
-            onVolverAlEditor={() => setSeccion("etapas")}
-          />
-        </div>
-      ) : (
-        <div className="grid grid-cols-1 md:grid-cols-[240px_1fr] gap-3 items-start">
+      {contenidoSeccion ? (
+        <div
+          role="tabpanel"
+          aria-label={
+            mostrarVistaPrevia ? "Vista previa y validación" : seccionActual.etiqueta
+          }
+          className="grid grid-cols-1 md:grid-cols-[240px_1fr] gap-3 items-start"
+        >
           {/* El árbol SIEMPRE visible: navegación + contexto de etapa. */}
           <FlowTree
             speech={guion}
@@ -1757,18 +1931,36 @@ export function SpeechEditor({
           />
 
           <div
-            role="tabpanel"
-            aria-label={seccionActual.etiqueta}
             className="rounded-lg p-3 space-y-3"
             style={{
               backgroundColor: "var(--color-surface)",
               border: "1px solid var(--color-border)",
             }}
           >
-            {renderSeccion()}
+            {contenidoSeccion}
           </div>
         </div>
-      )}
+      ) : null}
+
+      {/* Release 1.11.6 (§4): constructor visual en espacio dedicado. */}
+      {constructorAbierto ? (
+        <div
+          className="fixed inset-0 z-50 flex flex-col"
+          style={{ backgroundColor: "var(--color-bg)" }}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Constructor visual de flujo"
+        >
+          <ConstructorVisual
+            speech={guion}
+            onChange={onChange}
+            objeciones={objeciones}
+            showToast={showToast}
+            pantallaCompleta
+            onVolverAlEditor={() => setConstructorAbierto(false)}
+          />
+        </div>
+      ) : null}
 
       <Modal
         isOpen={eliminando !== null}

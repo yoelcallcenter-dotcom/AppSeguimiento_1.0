@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Maximize, Minus, Plus } from "lucide-react";
 import { NodoFlujo } from "./NodoFlujo";
 import {
@@ -11,7 +11,7 @@ import {
 } from "./grafoSpeech";
 
 /**
- * LienzoFlujo.jsx (Release 1.11.1)
+ * LienzoFlujo.jsx (Release 1.11.1 — rediseño 1.11.6)
  *
  * Lienzo propio con SVG + divs, sin librerías de diagramas. Por qué:
  * - El proyecto no tiene dependencias de grafos y sumar una (react-flow/dagre)
@@ -20,13 +20,19 @@ import {
  *   así que mover una tarjeta reacomoda las líneas sin medición del DOM
  *   (importante para jsdom y para el zoom).
  *
- * Interacciones: arrastrar el fondo = pan; arrastrar la cabecera de un nodo =
- * mover; rueda no (evita secuestrar el scroll del editor), zoom con botones.
- * El puerto de cada respuesta inicia una conexión; el panel de propiedades
- * permite el mismo cambio con un select accesible.
+ * Interacciones (§7): arrastrar el fondo = pan; arrastrar la cabecera de un
+ * nodo = mover; rueda = zoom (con Ctrl/⌘ en modo sección, libre en el
+ * constructor a pantalla completa, donde no compite con el scroll del
+ * editor); botones con el % visible + "Ajustar todo". El puerto de cada
+ * respuesta inicia una conexión; el panel de propiedades permite el mismo
+ * cambio con un select accesible.
+ *
+ * Geometría de las líneas (§5/§6): ver `rutaDeArista`.
  */
 
-const clampZoom = (z) => Math.min(2, Math.max(0.25, Math.round(z * 100) / 100));
+// Release 1.11.6 (§7): el piso del zoom baja a 0.12 para que "Ajustar todo"
+// alcance a encuadrar un guion largo (una columna por etapa + sus preguntas).
+const clampZoom = (z) => Math.min(2, Math.max(0.12, Math.round(z * 100) / 100));
 const truncarEtiqueta = (texto, max = 22) => {
   const limpio = String(texto || "").trim();
   return limpio.length > max ? `${limpio.slice(0, max - 1)}…` : limpio;
@@ -35,6 +41,11 @@ const truncarEtiqueta = (texto, max = 22) => {
 /**
  * Punto de salida/entrada de una arista. Exportado para poder testear la
  * geometría sin montar el SVG (jsdom no mide).
+ *
+ * Release 1.11.6 (§5/§6): el destino puede estar en la MISMA columna que el
+ * origen (una pregunta vive junto a su etapa). En ese caso se apunta al borde
+ * SUPERIOR del destino, para que la línea baje por el hueco y entre por
+ * arriba en vez de atravesar la tarjeta de abajo.
  */
 export function puntosDeArista(arista, nodosPorClave, posiciones) {
   const desde = nodosPorClave.get(arista.desde);
@@ -51,6 +62,18 @@ export function puntosDeArista(arista, nodosPorClave, posiciones) {
       ? pd.y + ALTO_NODO + indicePuerto * ALTO_PUERTO + ALTO_PUERTO / 2
       : pd.y + ALTO_CABECERA_NODO / 2;
 
+  if (ph.x === pd.x) {
+    // Misma columna: entra por arriba del destino (ver `rutaDeArista`).
+    return {
+      x1: pd.x + ANCHO_NODO,
+      y1: yPuerto,
+      x2: ph.x + ANCHO_NODO / 2,
+      y2: ph.y,
+      conPuerto: indicePuerto >= 0,
+      mismaColumna: true,
+    };
+  }
+
   return {
     x1: pd.x + ANCHO_NODO,
     y1: yPuerto,
@@ -60,11 +83,127 @@ export function puntosDeArista(arista, nodosPorClave, posiciones) {
   };
 }
 
-export function caminoDeArista(puntos) {
-  if (!puntos) return "";
+/** Centro del hueco entre columnas (40px): por ahí bajan las líneas. */
+const HUECO_LATERAL = 20;
+/** Separación de los canales respecto del borde del grafo. */
+const MARGEN_CANAL = 40;
+/** Si el destino está más lejos que una columna entera, se rodea (§6). */
+const UMBRAL_SALTO = ANCHO_NODO;
+const RADIO_ESQUINA = 10;
+
+/** Polyline con esquinas redondeadas (los desvíos del grafo, §6). */
+function rutaPolilinea(pts) {
+  const partes = [`M ${pts[0].x} ${pts[0].y}`];
+  for (let i = 1; i < pts.length - 1; i++) {
+    const a = pts[i - 1];
+    const b = pts[i];
+    const c = pts[i + 1];
+    const largoEntrada = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+    const largoSalida = Math.hypot(c.x - b.x, c.y - b.y) || 1;
+    const r = Math.min(RADIO_ESQUINA, largoEntrada / 2, largoSalida / 2);
+    const entrada = {
+      x: b.x + ((a.x - b.x) / largoEntrada) * r,
+      y: b.y + ((a.y - b.y) / largoEntrada) * r,
+    };
+    const salida = {
+      x: b.x + ((c.x - b.x) / largoSalida) * r,
+      y: b.y + ((c.y - b.y) / largoSalida) * r,
+    };
+    partes.push(`L ${entrada.x} ${entrada.y}`);
+    partes.push(`Q ${b.x} ${b.y} ${salida.x} ${salida.y}`);
+  }
+  const fin = pts[pts.length - 1];
+  partes.push(`L ${fin.x} ${fin.y}`);
+  return partes.join(" ");
+}
+
+/**
+ * Punto para la etiqueta de la respuesta: en los desvíos se prefiere el tramo
+ * HORIZONTAL más largo (el canal está libre de tarjetas) para que el texto no
+ * quede encima de una tarjeta ni colgado en un hueco vertical.
+ */
+function puntoDeEtiqueta(pts) {
+  let mejor = null;
+  let mejorPuntaje = -1;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const a = pts[i];
+    const b = pts[i + 1];
+    const largo = Math.hypot(b.x - a.x, b.y - a.y);
+    const horizontal = Math.abs(b.y - a.y) < 1;
+    const puntaje = largo * (horizontal ? 2 : 1);
+    if (puntaje > mejorPuntaje) {
+      mejorPuntaje = puntaje;
+      mejor = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+    }
+  }
+  return mejor;
+}
+
+/**
+ * Geometría completa de una arista (Release 1.11.6, §6):
+ * - misma columna → derecha, sube/baja por el hueco y entra por ARRIBA;
+ * - salto largo (salta una columna o más) → canal por ENCIMA de todo;
+ * - vuelta a una etapa anterior → canal por DEBAJO de todo;
+ * - avance corto → curva suave como siempre.
+ * Los canales corren fuera de las tarjetas y sólo usan los huecos entre
+ * columnas, así ninguna línea atraviesa un nodo.
+ *
+ * `limites` = { min, max } alto/bajo del grafo; sin medida se usa la propia
+ * arista (sólo afecta a pruebas que llaman esta función aislada).
+ */
+export function rutaDeArista(puntos, limites) {
+  if (!puntos) return { d: "", etiqueta: null };
   const { x1, y1, x2, y2 } = puntos;
-  const curvatura = Math.max(36, Math.abs(x2 - x1) / 2);
-  return `M ${x1} ${y1} C ${x1 + curvatura} ${y1}, ${x2 - curvatura} ${y2}, ${x2} ${y2}`;
+  const dx = x2 - x1;
+  const min = limites && Number.isFinite(limites.min) ? limites.min : Math.min(y1, y2);
+  const max = limites && Number.isFinite(limites.max) ? limites.max : Math.max(y1, y2);
+
+  if (puntos.mismaColumna) {
+    const alto = y2 - HUECO_LATERAL * 2;
+    const pts = [
+      { x: x1, y: y1 },
+      { x: x1 + HUECO_LATERAL, y: y1 },
+      { x: x1 + HUECO_LATERAL, y: alto },
+      { x: x2, y: alto },
+      { x: x2, y: y2 },
+    ];
+    return { d: rutaPolilinea(pts), etiqueta: puntoDeEtiqueta(pts) };
+  }
+
+  if (dx < 0) {
+    // Salta hacia atrás: canal por debajo de todo el grafo.
+    const canal = max + MARGEN_CANAL;
+    const pts = [
+      { x: x1, y: y1 },
+      { x: x1 + HUECO_LATERAL, y: y1 },
+      { x: x1 + HUECO_LATERAL, y: canal },
+      { x: x2 - HUECO_LATERAL, y: canal },
+      { x: x2 - HUECO_LATERAL, y: y2 },
+      { x: x2, y: y2 },
+    ];
+    return { d: rutaPolilinea(pts), etiqueta: puntoDeEtiqueta(pts) };
+  }
+
+  if (dx > UMBRAL_SALTO) {
+    // Salto largo: canal por encima del grafo (no cruza columnas intermedias).
+    const techo = min - MARGEN_CANAL;
+    const pts = [
+      { x: x1, y: y1 },
+      { x: x1 + HUECO_LATERAL, y: y1 },
+      { x: x1 + HUECO_LATERAL, y: techo },
+      { x: x2 - HUECO_LATERAL, y: techo },
+      { x: x2 - HUECO_LATERAL, y: y2 },
+      { x: x2, y: y2 },
+    ];
+    return { d: rutaPolilinea(pts), etiqueta: puntoDeEtiqueta(pts) };
+  }
+
+  // Avance normal: curva de la derecha del origen a la izquierda del destino.
+  const curvatura = Math.max(36, dx / 2);
+  return {
+    d: `M ${x1} ${y1} C ${x1 + curvatura} ${y1}, ${x2 - curvatura} ${y2}, ${x2} ${y2}`,
+    etiqueta: { x: (x1 + x2) / 2, y: (y1 + y2) / 2 },
+  };
 }
 
 export function LienzoFlujo({
@@ -81,6 +220,12 @@ export function LienzoFlujo({
   onPuerto,
   onDesconectar,
   onCancelarConexion,
+  // Release 1.11.6 (§4): en pantalla completa el lienzo debe ocupar TODO el
+  // alto restante en vez de la altura fija por defecto (clamp de vh).
+  alto,
+  // §7: define si la rueda hace zoom sin modificador (sólo en el espacio
+  // dedicado, donde no compite con el scroll del editor).
+  pantallaCompleta = false,
 }) {
   const nodos = Array.isArray(grafo?.nodos) ? grafo.nodos : [];
   const aristas = Array.isArray(grafo?.aristas) ? grafo.aristas : [];
@@ -91,6 +236,37 @@ export function LienzoFlujo({
     () => new Map(nodos.map((n) => [n.key, n])),
     [nodos]
   );
+
+  // Release 1.11.6 (§7): zoom con rueda mediante listener NATIVO no-pasivo.
+  // En React el onWheel es pasivo y preventDefault no surte efecto (tira un
+  // warning en consola), por eso se registra a mano con { passive: false }.
+  const contenedorRef = useRef(null);
+  useEffect(() => {
+    const el = contenedorRef.current;
+    if (!el || !onVista) return;
+    const alRueda = (e) => {
+      const conModifier = e.ctrlKey || e.metaKey;
+      // Sin modificador sólo se intercepta en pantalla completa: en modo
+      // sección la rueda debe seguir haciendo scroll del editor.
+      if (!conModifier && !pantallaCompleta) return;
+      e.preventDefault();
+      const delta = e.deltaY > 0 ? -0.1 : 0.1;
+      const zoomAnterior = vista?.zoom || 1;
+      const zoom = clampZoom(zoomAnterior + delta);
+      if (zoom === zoomAnterior) return;
+      // Zoom alrededor del puntero: el punto bajo el cursor queda fijo.
+      const rect = el.getBoundingClientRect();
+      const px = e.clientX - rect.left;
+      const py = e.clientY - rect.top;
+      onVista({
+        x: px - ((px - (vista?.x || 0)) / zoomAnterior) * zoom,
+        y: py - ((py - (vista?.y || 0)) / zoomAnterior) * zoom,
+        zoom,
+      });
+    };
+    el.addEventListener("wheel", alRueda, { passive: false });
+    return () => el.removeEventListener("wheel", alRueda);
+  }, [onVista, vista, pantallaCompleta]);
 
   const posicionesEfectivas = useMemo(
     () =>
@@ -109,6 +285,21 @@ export function LienzoFlujo({
     });
     return { ancho, alto };
   }, [posicionesEfectivas]);
+
+  // Release 1.11.6 (§6): alto y bajo reales del grafo. Los desvíos (saltos
+  // largos y vueltas a etapas anteriores) se encajan en canales POR FUERA de
+  // estas medidas, así nunca cruzan una tarjeta.
+  const limitesMundo = useMemo(() => {
+    let min = Infinity;
+    let max = -Infinity;
+    nodos.forEach((n) => {
+      const p = posicionesEfectivas[n.key];
+      if (!p) return;
+      min = Math.min(min, p.y);
+      max = Math.max(max, p.y + altoNodo(n));
+    });
+    return Number.isFinite(min) ? { min, max } : null;
+  }, [nodos, posicionesEfectivas]);
 
   const iniciarPan = (e) => {
     if (e.button === 1 || e.button === 2) return;
@@ -179,7 +370,7 @@ export function LienzoFlujo({
     <div
       className="relative rounded-lg overflow-hidden"
       style={{
-        height: "clamp(420px, 62vh, 720px)",
+        height: alto || "clamp(420px, 62vh, 720px)",
         backgroundColor: "var(--color-bg)",
         border: "1px solid var(--color-border)",
         touchAction: "none",
@@ -187,6 +378,7 @@ export function LienzoFlujo({
       onPointerMove={alMover}
       onPointerUp={alSoltar}
       onPointerLeave={arrastre || pan ? alSoltar : undefined}
+      ref={contenedorRef}
       aria-label="Lienzo del constructor visual"
       role="application"
     >
@@ -248,6 +440,7 @@ export function LienzoFlujo({
           {aristas.map((arista) => {
             const puntos = puntosDeArista(arista, nodosPorClave, posicionesEfectivas);
             if (!puntos) return null;
+            const ruta = rutaDeArista(puntos, limitesMundo);
             const activa =
               seleccionKey &&
               (arista.desde === seleccionKey || arista.hasta === seleccionKey);
@@ -259,7 +452,7 @@ export function LienzoFlujo({
             return (
               <g key={arista.id} data-arista={arista.id}>
                 <path
-                  d={caminoDeArista(puntos)}
+                  d={ruta.d}
                   fill="none"
                   stroke={color}
                   strokeWidth={activa ? 2.4 : 1.4}
@@ -273,10 +466,10 @@ export function LienzoFlujo({
                     nodosPorClave.get(arista.hasta)?.titulo || arista.hasta
                   }`}</title>
                 </path>
-                {puntos.conPuerto ? (
+                {puntos.conPuerto && ruta.etiqueta ? (
                   <text
-                    x={(puntos.x1 + puntos.x2) / 2}
-                    y={(puntos.y1 + puntos.y2) / 2 - 5}
+                    x={ruta.etiqueta.x}
+                    y={ruta.etiqueta.y - 5}
                     textAnchor="middle"
                     fontSize="9"
                     fill={color}

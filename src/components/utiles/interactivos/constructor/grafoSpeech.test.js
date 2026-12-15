@@ -2,8 +2,10 @@ import { describe, it, expect } from "vitest";
 import {
   TIPO_NODO,
   CLAVE_FIN,
+  CLAVE_INICIO,
   ALTO_NODO,
   ALTO_PUERTO,
+  ANCHO_NODO,
   construirGrafo,
   nodoPorClave,
   clavesDeGrafo,
@@ -303,5 +305,227 @@ describe("vista ajustada (tolerante a jsdom)", () => {
     expect(
       centrarVistaEnNodo(posiciones, nodoPorClave(grafo, "etapa:e1"), vista, 0, 0)
     ).toEqual(vista);
+  });
+});
+
+/**
+ * Release 1.11.6 (§5/§6): el layout se reescribió por columnas de
+ * profundidad. Estos tests fijan el comportamiento nuevo: horizontal,
+ * sin superposiciones, finales a la derecha, ramas en paralelo y ninguna
+ * conexión tocada.
+ */
+describe("layout horizontal (Release 1.11.6)", () => {
+  const paso = (id, titulo, preguntas = []) => ({
+    id,
+    titulo,
+    contenido: "",
+    objetivo: "",
+    camposRegistro: [],
+    preguntas,
+  });
+
+  /** La misma respuesta lleva a dos etapas distintas → ramas en paralelo. */
+  const speechRamas = {
+    ...speechDemo,
+    startStepId: "a",
+    steps: [
+      paso("a", "Pregunta de ramas", [
+        {
+          id: "pa",
+          texto: "¿A dónde vamos?",
+          obligatoria: false,
+          opciones: [
+            { id: "r1", texto: "Izquierda", targetStepId: "b" },
+            { id: "r2", texto: "Derecha", targetStepId: "c" },
+          ],
+        },
+      ]),
+      // "c" cierra por su cuenta para que "b" y "c" NO se encadenen entre sí
+      // (si b→c existiera, c no podría quedar en la misma columna que b).
+      paso("c", "Rama C", [
+        {
+          id: "pc",
+          texto: "¿Cerramos?",
+          obligatoria: false,
+          opciones: [{ id: "rc", texto: "Cerrar", finalizaLlamada: true, estadoFinalId: "est1" }],
+        },
+      ]),
+      paso("b", "Rama B"),
+    ],
+  };
+
+  /** Una respuesta de "c" vuelve a "a": el guion tiene un ciclo. */
+  const speechCiclo = {
+    ...speechDemo,
+    startStepId: "a",
+    steps: [
+      paso("a", "A", [
+        { id: "pa", texto: "¿Seguimos?", obligatoria: false, opciones: [{ id: "ra", texto: "Sí", targetStepId: "b" }] },
+      ]),
+      paso("b", "B", [
+        { id: "pb", texto: "¿Seguimos?", obligatoria: false, opciones: [{ id: "rb", texto: "Sí", targetStepId: "c" }] },
+      ]),
+      paso("c", "C", [
+        { id: "pc", texto: "¿Volvemos?", obligatoria: false, opciones: [{ id: "rc", texto: "Volver", targetStepId: "a" }] },
+      ]),
+    ],
+  };
+
+  /**
+   * "h" no recibe ninguna arista: ni la etapa anterior la enlaza (sus
+   * respuestas tienen destino explícito) ni es la primera. Es el caso de
+   * "Nueva etapa" del constructor.
+   */
+  const speechHuerfano = {
+    ...speechDemo,
+    startStepId: "a",
+    steps: [
+      paso("a", "A", [
+        { id: "pa", texto: "¿Seguimos?", obligatoria: false, opciones: [{ id: "ra", texto: "Sí", targetStepId: "b" }] },
+      ]),
+      paso("b", "B", [
+        { id: "pb", texto: "¿Cerramos?", obligatoria: false, opciones: [{ id: "rb", texto: "Cerrar", finalizaLlamada: true, estadoFinalId: "est1" }] },
+      ]),
+      paso("h", "Sin conectar"),
+    ],
+  };
+
+  const esFinal = (nodo) =>
+    nodo.tipo === TIPO_NODO.FINAL || nodo.tipo === TIPO_NODO.FIN;
+  const esPregunta = (nodo) =>
+    nodo.tipo === TIPO_NODO.PREGUNTA || nodo.tipo === TIPO_NODO.DECISION;
+
+  /** Índice de etapa de un nodo (para separar un salto atrás real de un error). */
+  const indicePaso = (nodo) => {
+    if (nodo.tipo === TIPO_NODO.INICIO) return -1;
+    if (esFinal(nodo)) return Infinity;
+    return typeof nodo.stepIndex === "number" ? nodo.stepIndex : -1;
+  };
+
+  const sePisan = (pos, a, b) =>
+    pos[a.key].x < pos[b.key].x + ANCHO_NODO &&
+    pos[b.key].x < pos[a.key].x + ANCHO_NODO &&
+    pos[a.key].y < pos[b.key].y + altoNodo(b) &&
+    pos[b.key].y < pos[a.key].y + altoNodo(a);
+
+  const guiones = () => [
+    ["ART", crearEjemploART()],
+    ["demo", speechDemo],
+    ["ramas", speechRamas],
+    ["ciclo", speechCiclo],
+    ["huérfano", speechHuerfano],
+  ];
+
+  it("arranca en Inicio a la izquierda y cierra todos los finales a la derecha", () => {
+    guiones().forEach(([nombre, speech]) => {
+      const grafo = construirGrafo(speech);
+      const pos = layoutAutomatico(grafo);
+      const xs = grafo.nodos.map((n) => pos[n.key].x);
+      const xMin = Math.min(...xs);
+      const xMax = Math.max(...xs);
+
+      expect(pos[CLAVE_INICIO].x, `${nombre}: Inicio no arranca a la izquierda`).toBe(xMin);
+      const finales = grafo.nodos.filter(esFinal);
+      expect(finales.length, `${nombre}: sin finales`).toBeGreaterThan(0);
+      finales.forEach((f) => {
+        expect(pos[f.key].x, `${nombre}: ${f.key} no está en la última columna`).toBe(xMax);
+      });
+      expect(pos[CLAVE_INICIO].x).toBeLessThan(xMax);
+    });
+  });
+
+  it("ninguna tarjeta se superpone (las cajas son disjuntas)", () => {
+    guiones().forEach(([nombre, speech]) => {
+      const grafo = construirGrafo(speech);
+      const pos = layoutAutomatico(grafo);
+      for (let i = 0; i < grafo.nodos.length; i++) {
+        for (let j = i + 1; j < grafo.nodos.length; j++) {
+          const a = grafo.nodos[i];
+          const b = grafo.nodos[j];
+          expect(sePisan(pos, a, b), `${nombre}: ${a.key} pisa a ${b.key}`).toBe(
+            false
+          );
+        }
+      }
+    });
+  });
+
+  it("las flechas avanzan hacia la derecha; sólo un salto real puede ir atrás", () => {
+    guiones().forEach(([nombre, speech]) => {
+      const grafo = construirGrafo(speech);
+      const pos = layoutAutomatico(grafo);
+      grafo.aristas.forEach((a) => {
+        if (pos[a.hasta].x >= pos[a.desde].x) return;
+        const desde = nodoPorClave(grafo, a.desde);
+        const hasta = nodoPorClave(grafo, a.hasta);
+        // Ir hacia atrás sólo es válido si el destino es una etapa ANTERIOR
+        // del guion (una opción que vuelve), nunca por un error de layout.
+        expect(
+          indicePaso(hasta),
+          `${nombre}: ${a.id} va hacia atrás sin ser un salto a una etapa anterior`
+        ).toBeLessThan(indicePaso(desde));
+      });
+    });
+  });
+
+  it("cada pregunta queda en la columna de SU etapa", () => {
+    guiones().forEach(([nombre, speech]) => {
+      const grafo = construirGrafo(speech);
+      const pos = layoutAutomatico(grafo);
+      grafo.nodos.filter((n) => n.tipo === TIPO_NODO.ETAPA).forEach((etapa) => {
+        grafo.nodos
+          .filter((n) => esPregunta(n) && n.stepId === etapa.stepId)
+          .forEach((p) => {
+            expect(pos[p.key].x, `${nombre}: ${p.key} separada de su etapa`).toBe(
+              pos[etapa.key].x
+            );
+          });
+      });
+    });
+  });
+
+  it("dos ramas desde la misma respuesta comparten columna (paralelas)", () => {
+    const grafo = construirGrafo(speechRamas);
+    const pos = layoutAutomatico(grafo);
+    const b = nodoPorClave(grafo, "etapa:b");
+    const c = nodoPorClave(grafo, "etapa:c");
+    expect(pos[b.key].x).toBe(pos[c.key].x);
+    expect(pos[b.key].y).not.toBe(pos[c.key].y);
+    expect(sePisan(pos, b, c)).toBe(false);
+    // Y ambas quedan a la derecha de la pregunta que las abre.
+    const pa = nodoPorClave(grafo, "pregunta:pa");
+    expect(pos[b.key].x).toBeGreaterThan(pos[pa.key].x);
+  });
+
+  it("una etapa sin conexión queda a la derecha de la anterior, no junto a Inicio", () => {
+    const grafo = construirGrafo(speechHuerfano);
+    const pos = layoutAutomatico(grafo);
+    expect(pos["etapa:h"].x).toBeGreaterThan(pos["etapa:b"].x);
+    expect(pos["etapa:h"].x).toBeGreaterThan(pos["etapa:a"].x);
+    // Sigue a la izquierda de los finales (la última columna es sólo para ellos).
+    expect(pos["etapa:h"].x).toBeLessThan(pos["fin:est1"].x);
+  });
+
+  it("una opción que vuelve a una etapa anterior no cuelga el layout (ciclo)", () => {
+    const grafo = construirGrafo(speechCiclo);
+    const pos = layoutAutomatico(grafo);
+    expect(Object.keys(pos)).toHaveLength(grafo.nodos.length);
+    grafo.nodos.forEach((n) => {
+      expect(Number.isFinite(pos[n.key].x)).toBe(true);
+      expect(Number.isFinite(pos[n.key].y)).toBe(true);
+    });
+    // El ciclo se corta sólo para calcular columnas: "a" sigue a la izquierda.
+    expect(pos["etapa:a"].x).toBeLessThan(pos["etapa:c"].x);
+    // Y la conexión de vuelta existe (no se borró nada del grafo).
+    expect(
+      grafo.aristas.some((a) => a.desde === "pregunta:pc" && a.hasta === "etapa:a")
+    ).toBe(true);
+  });
+
+  it("sólo calcula posiciones: no toca nodos, aristas ni contenido", () => {
+    const grafo = construirGrafo(crearEjemploART());
+    const antes = JSON.stringify({ nodos: grafo.nodos, aristas: grafo.aristas });
+    layoutAutomatico(grafo);
+    expect(JSON.stringify({ nodos: grafo.nodos, aristas: grafo.aristas })).toBe(antes);
   });
 });

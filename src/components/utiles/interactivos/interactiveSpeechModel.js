@@ -520,6 +520,18 @@ export function normalizarSpeech(speech) {
  *     nodos: { "inicio": {x,y}, "etapa:<id>": {x,y}, ... },
  *     vista?: { x, y, zoom }   // opcional; el constructor la maneja en sesión
  *   }
+ *
+ * Release 1.11.6 (§11 — persistencia y compatibilidad): la ESTRUCTURA no
+ * cambió, así que no hay migración que hacer ni se sube FORMATO_VERSION:
+ * - Los speeches guardados en 1.11.x traen `layout` con la misma forma y
+ *   version 1 → sus posiciones se conservan tal cual (no se pisan nada).
+ * - Los speeches sin `layout` (los previos) siguen auto-organizándose al
+ *   abrirlos, como hasta ahora.
+ * - El algoritmo de auto-organización nuevo solo se aplica cuando el usuario
+ *   lo pide ("Auto-organizar"); las posiciones guardadas a mano mandan
+ *   (ver `posicionesConLayout`), y las conexiones funcionales jamás se tocan.
+ * - `layout` vive únicamente en el guion: los casos y sus versiones
+ *   históricas (note_versions) no se modifican.
  */
 export const LAYOUT_VERSION = 1;
 
@@ -544,7 +556,9 @@ export function normalizarLayout(layout) {
       x: numeroFinito(layout.vista.x) ? layout.vista.x : 0,
       y: numeroFinito(layout.vista.y) ? layout.vista.y : 0,
       zoom: numeroFinito(layout.vista.zoom)
-        ? Math.min(2, Math.max(0.25, layout.vista.zoom))
+        // Release 1.11.6 (§7): el piso del zoom guardado baja a 0.12 (antes
+        // 0.25) para poder guardar la vista ajustada de un guion largo.
+        ? Math.min(2, Math.max(0.12, layout.vista.zoom))
         : 1,
     };
   }

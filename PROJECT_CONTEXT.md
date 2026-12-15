@@ -439,13 +439,27 @@ real de la tarea lo justifique.
   `package-lock.json` y `src/core/version.js`, además de una entrada en
   `src/docs/CHANGELOG.md` (y su copia `public/docs/CHANGELOG.md`), y mantener en sync los
   README (`README.md`, `src/docs/README.md`, `public/docs/README.md`).
-- 1.11.6 = "Corrección: error al podar el historial de versiones de notas": `saveVersion`
-  usaba `orderBy` sobre una Collection de Dexie (API sólo de Table), por lo que cada guardado
-  reportaba `RUNTIME_ERROR` (`note_versions.where(...).equals(...).orderBy is not a function`)
-  y el historial nunca se podaba (>50 versiones por nota). Fix con `sortBy('createdAt')`
-  borrando sólo el excedente. Tests: `notesStore.versions.test.js` (podado real, límite exacto,
-  incremental y aislamiento por nota). Bump a 1.11.6 en `version.js`, `package.json`,
-  `package-lock.json`, CHANGELOG ×3 y README ×3; `docsContent.js` regenerado.
+- 1.11.6 = "Asistente de llamadas: rediseño del editor y constructor visual": editor en
+  **7 pestañas en UNA fila** (General → Etapas y preguntas → Opciones → Módulos → Campos →
+  Planilla de registros → Estados; sin reducir textos ni ocultar secciones), "Respuestas
+  sugeridas" pasa a **Opciones** (§9: respuestas idénticas marcadas, objeciones insertables y
+  "Copiar respuesta de otra opción"; sin IA), "Vista previa/validación" pasa a **botón de la
+  cabecera** y "Constructor visual" sale de la fila para abrirse como **overlay a pantalla
+  completa** (§4; mismo modelo y guardado automático, §10). Diagrama **horizontal izq→der** con
+  layout por columnas reescrito sin solapes (§5/§6; auto-organizar no toca conexiones
+  funcionales) y flechas enrutadas por canales con la etiqueta en el segmento más largo;
+  navegación con zoom visible (`−`/`%`/`+`), **Ajustar**, centrar nodo y rueda con zoom al
+  puntero (piso 0.12, §7); nodos con tooltip resumido (§8). Persistencia sin cambios de
+  estructura: sin migración, posiciones conservadas y registros históricos intactos (§11).
+  Corrección incluida: `saveVersion` usaba `orderBy` sobre una Collection de Dexie (API sólo de
+  Table), por lo que cada guardado reportaba `RUNTIME_ERROR`
+  (`note_versions.where(...).equals(...).orderBy is not a function`) y el historial nunca se
+  podaba (>50 versiones por nota). Fix con `sortBy('createdAt')` borrando sólo el excedente.
+  Tests: `notesStore.versions.test.js` (podado real, límite exacto, incremental y aislamiento por
+  nota), `grafoSpeech.test.js` (layout horizontal), `LienzoFlujo.test.js` (geometría de flechas)
+  e `InteractivosView.test.jsx` (pestañas, vista previa y respuestas sugeridas). Bump a 1.11.6
+  en `version.js`, `package.json`, `package-lock.json`, CHANGELOG ×3 y README ×3;
+  `docsContent.js` regenerado.
 - 1.11.5 = "El Asistente de llamadas crea el caso y su evento": pestaña principal
   **Asistente** (se quita el duplicado en Útiles → Speechs); ficha del caso armada desde los
   datos del speech (nombre MAYÚSCULAS, teléfono sólo dígitos, localidad `CIUDAD, PROVINCIA`,

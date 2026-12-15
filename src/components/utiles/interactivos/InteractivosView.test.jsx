@@ -904,3 +904,195 @@ describe("InteractivosView (1.11.2 · Modo llamada)", () => {
     expect(screen.getByText("Etapa 2 de 2 del guion")).toBeTruthy();
   });
 });
+
+// ---------------------------------------------------------------------------
+// Release 1.11.6 · §2 (pestañas en una fila + vista previa como botón) y
+// §9 (respuestas sugeridas concentradas en "Opciones").
+// ---------------------------------------------------------------------------
+
+describe("InteractivosView (1.11.6 · pestañas del editor)", () => {
+  it("muestra exactamente las 7 pestañas del spec en el orden definitivo", () => {
+    renderVista([speechValido]);
+    fireEvent.click(screen.getByLabelText("Editar speech interactivo"));
+
+    const tabs = screen.getAllByRole("tab").map((t) => t.textContent);
+    // Orden del spec §2: General → Etapas y preguntas → Opciones → Módulos →
+    // Campos → Planilla de registros → Estados, todas en UNA fila.
+    expect(tabs).toEqual([
+      "General",
+      "Etapas y preguntas",
+      "Opciones",
+      "Módulos",
+      "Campos",
+      "Planilla de registros",
+      "Estados",
+    ]);
+    // "Respuestas sugeridas" y "Vista previa/validación" salen de la fila
+    // (§2) y "Constructor visual" abre un espacio dedicado con su botón (§4).
+    expect(tabs).not.toContain("Respuestas sugeridas");
+    expect(tabs).not.toContain("Vista previa/validación");
+    expect(screen.getByLabelText("Abrir constructor visual")).toBeTruthy();
+    // Por defecto se abre en la sección de trabajo principal.
+    expect(
+      screen
+        .getByRole("tab", { name: "Etapas y preguntas" })
+        .getAttribute("aria-selected")
+    ).toBe("true");
+  });
+
+  it("la vista previa se abre con el botón de la cabecera y se cierra al cambiar de pestaña", () => {
+    renderVista([speechValido]);
+    fireEvent.click(screen.getByLabelText("Editar speech interactivo"));
+
+    // El toggle es un botón de la cabecera; el role acota la búsqueda porque
+    // el panel abierto comparte el mismo aria-label.
+    const boton = screen.getByRole("button", { name: "Vista previa y validación" });
+    expect(boton.getAttribute("aria-pressed")).toBe("false");
+
+    fireEvent.click(boton);
+    expect(
+      screen
+        .getByRole("button", { name: "Vista previa y validación" })
+        .getAttribute("aria-pressed")
+    ).toBe("true");
+    // Mismo contenido de antes (recorrido + conteo del checklist), ahora
+    // mostrado por el botón y no por una pestaña.
+    expect(screen.getByText("Vista previa del recorrido")).toBeTruthy();
+    expect(screen.getByRole("tabpanel").getAttribute("aria-label")).toBe(
+      "Vista previa y validación"
+    );
+
+    // Elegir una sección vuelve al panel de esa sección y apaga el toggle:
+    // la vista previa es un panel alternativo, no una pestaña más.
+    fireEvent.click(screen.getByRole("tab", { name: "General" }));
+    expect(screen.queryByText("Vista previa del recorrido")).toBeNull();
+    expect(screen.getByRole("tabpanel").getAttribute("aria-label")).toBe("General");
+    expect(
+      screen
+        .getByRole("button", { name: "Vista previa y validación" })
+        .getAttribute("aria-pressed")
+    ).toBe("false");
+  });
+});
+
+describe("InteractivosView (1.11.6 · respuestas sugeridas en Opciones)", () => {
+  /**
+   * Guion con la MISMA respuesta sugerida en las dos opciones de la etapa 1
+   * y una respuesta distinta en la etapa 2: sirve para probar detección de
+   * duplicados (§9) y reutilización copiando la respuesta de otra opción.
+   */
+  const speechDuplicadas = {
+    id: "sd",
+    nombre: "Respuestas duplicadas",
+    descripcion: "Para probar el §9 del release 1.11.6",
+    fechaCreacion: "2026-01-01T00:00:00.000Z",
+    fechaModificacion: "2026-01-01T00:00:00.000Z",
+    version: 1,
+    startStepId: "d1",
+    estadosFinales: [],
+    reglas: [],
+    modulos: [],
+    steps: [
+      {
+        id: "d1",
+        titulo: "Apertura",
+        contenido: "Hola, ¿puede hablar?",
+        objetivo: "",
+        orden: 0,
+        camposRegistro: [],
+        preguntas: [
+          {
+            id: "dq1",
+            texto: "¿Continuamos?",
+            obligatoria: false,
+            opciones: [
+              {
+                id: "do1",
+                texto: "Sí, continuamos",
+                targetStepId: "d2",
+                orden: 0,
+                respuestaSugerida: "Gracias por su tiempo.",
+              },
+              {
+                id: "do2",
+                texto: "No, gracias",
+                targetStepId: "d2",
+                orden: 1,
+                respuestaSugerida: "Gracias por su tiempo.",
+              },
+            ],
+          },
+        ],
+      },
+      {
+        id: "d2",
+        titulo: "Cierre",
+        contenido: "Hasta luego.",
+        objetivo: "",
+        orden: 1,
+        camposRegistro: [],
+        preguntas: [
+          {
+            id: "dq2",
+            texto: "¿Algo más?",
+            obligatoria: false,
+            opciones: [
+              {
+                id: "do3",
+                texto: "No, nada más",
+                targetStepId: "",
+                orden: 0,
+                respuestaSugerida: "Quedamos a disposición.",
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  };
+
+  it("edita la respuesta sugerida dentro de Opciones (ya no es pestaña)", () => {
+    renderVista([speechDuplicadas]);
+    fireEvent.click(screen.getByLabelText("Editar speech interactivo"));
+    fireEvent.click(screen.getByRole("tab", { name: "Opciones" }));
+
+    // El campo vive ahora en el bloque "Respuesta sugerida (§2.3)" de la
+    // sección Opciones; el aria-label es contrato con los tests previos.
+    const respuesta = screen.getByLabelText("Opción 1 respuesta sugerida");
+    expect(respuesta.value).toBe("Gracias por su tiempo.");
+    expect(screen.queryByRole("tab", { name: "Respuestas sugeridas" })).toBeNull();
+  });
+
+  it("marca las respuestas idénticas del guion como duplicadas", () => {
+    renderVista([speechDuplicadas]);
+    fireEvent.click(screen.getByLabelText("Editar speech interactivo"));
+    fireEvent.click(screen.getByRole("tab", { name: "Opciones" }));
+
+    // Las DOS opciones de la etapa repiten el texto: ambas quedan marcadas
+    // con el badge de duplicadas y el aviso de unificación (§9, sin IA).
+    expect(screen.getAllByText("1 duplicada").length).toBe(2);
+    expect(screen.getAllByText(/Texto idéntico en 1 opción/).length).toBe(2);
+  });
+
+  it("permite copiar la respuesta de otra opción del guion", () => {
+    renderVista([speechDuplicadas]);
+    fireEvent.click(screen.getByLabelText("Editar speech interactivo"));
+    fireEvent.click(screen.getByRole("tab", { name: "Opciones" }));
+
+    // Origen: la respuesta distinta que vive en la etapa "Cierre".
+    fireEvent.change(screen.getByLabelText("Opción 1 copiar respuesta de"), {
+      target: { value: "do3" },
+    });
+    // Cada opción tiene su propio botón "Copiar": el primero es el de la
+    // opción 1 (el mismo orden en que se renderizan los bloques).
+    const botonesCopiar = screen.getAllByRole("button", { name: "Copiar" });
+    expect(botonesCopiar.length).toBe(2);
+    fireEvent.click(botonesCopiar[0]);
+
+    expect(screen.getByLabelText("Opción 1 respuesta sugerida").value).toBe(
+      "Quedamos a disposición."
+    );
+    // Se limpia el origen elegido: sin origen el botón queda inactivo.
+    expect(screen.getAllByRole("button", { name: "Copiar" })[0].disabled).toBe(true);
+  });
+});

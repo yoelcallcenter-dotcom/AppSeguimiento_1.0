@@ -3,12 +3,17 @@ import { Flag, GitBranch, GitFork, Link2, MessageSquare, Play, Unlink } from "lu
 import { ANCHO_NODO, TIPO_NODO, etiquetaTipoNodo } from "./grafoSpeech";
 
 /**
- * NodoFlujo.jsx (Release 1.11.1)
+ * NodoFlujo.jsx (Release 1.11.1 — rediseño 1.11.6)
  *
  * Tarjeta de un nodo del constructor visual. Las OPCIONES no son nodos: se
  * dibujan como puertos de salida dentro de la pregunta/decisión, con badges
  * para respuesta sugerida, acción y finalización. Así el guion ART se lee con
  * ~30 tarjetas en lugar de ~90.
+ *
+ * Info resumida por tarjeta (§8): tipo + nombre en la cabecera, resumen del
+ * contenido, conexiones en los puertos (con su destino) y validación en los
+ * badges. El `title` suma las conexiones de entrada, que no caben a la vista.
+ * Las etapas se tiñen para marcar la jerarquía de cada bloque (§3).
  *
  * Accesibilidad: la cabecera es un <button> (seleccionar / elegir destino) y
  * cada puerto es un <button> aparte. Nunca se anidan botones.
@@ -22,6 +27,27 @@ const COLOR_TIPO = {
   [TIPO_NODO.FINAL]: "var(--color-success)",
   [TIPO_NODO.FIN]: "var(--color-text-muted)",
 };
+
+/**
+ * Tooltip con la info resumida del nodo (Release 1.11.6, §8): tipo, nombre,
+ * conexiones de entrada y validación. Complementa a los badges visibles sin
+ * sumar ruido a la tarjeta; las salidas ya se leen en los puertos.
+ */
+function resumenTitulo(nodo, diagnostico) {
+  const entradas = nodo.entradas || 0;
+  const errores = diagnostico?.errores?.length || 0;
+  const advertencias = diagnostico?.advertencias?.length || 0;
+  const partes = [
+    `${etiquetaTipoNodo(nodo.tipo)}: ${nodo.titulo}`,
+    `${entradas} entrada${entradas === 1 ? "" : "s"}`,
+  ];
+  if (errores) partes.push(`${errores} error${errores === 1 ? "" : "es"}`);
+  if (advertencias) {
+    partes.push(`${advertencias} advertencia${advertencias === 1 ? "" : "s"}`);
+  }
+  if (!errores && !advertencias) partes.push("Sin problemas de validación");
+  return partes.join(" — ");
+}
 
 function IconoTipo({ tipo }) {
   const props = { size: 12, style: { flexShrink: 0 } };
@@ -65,11 +91,18 @@ export function NodoFlujo({
     <div
       className="absolute rounded-lg"
       data-nodo={nodo.key}
+      title={resumenTitulo(nodo, diagnostico)}
       style={{
         left: posicion?.x || 0,
         top: posicion?.y || 0,
         width: ANCHO_NODO,
-        backgroundColor: "var(--color-surface)",
+        // Release 1.11.6 (§3): jerarquía visual. La etapa es la cabecera de
+        // su bloque (etapa + sus preguntas en la misma columna), así que se
+        // tiñe para que el ojo agrupe cada bloque antes de seguir las flechas.
+        backgroundColor:
+          nodo.tipo === TIPO_NODO.ETAPA
+            ? "color-mix(in srgb, var(--color-accent) 5%, var(--color-surface))"
+            : "var(--color-surface)",
         border: `2px solid ${borde}`,
         boxShadow: seleccionado
           ? "0 6px 18px color-mix(in srgb, var(--color-accent) 22%, transparent)"

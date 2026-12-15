@@ -7,7 +7,9 @@ Nomenclatura de versiones:
 - 1.0.x — Bug fixes y cambios de UI sin alterar funciones
 - 1.x.0 — Funciones nuevas o correcciones graves
 
-## [1.11.6] - Corrección: error al podar el historial de versiones de notas
+## [1.11.6] - Asistente de llamadas: rediseño del editor y constructor visual
+
+El editor del **Asistente de llamadas** se reorganiza en **7 pestañas en una sola fila**, la **vista previa/validación** pasa a botón de cabecera y el **constructor visual** se convierte en un espacio dedicado a **pantalla completa** sobre el mismo modelo de datos, con un **diagrama horizontal** (izquierda → derecha), una **auto-organización reescrita sin solapes** y **navegación con zoom visible**. Además se corrige el podado del historial de versiones de notas.
 
 ### Corregido
 
@@ -15,9 +17,22 @@ Nomenclatura de versiones:
 - **Fix**: se usa `sortBy('createdAt')`, que devuelve un array ordenado ASC (más viejo primero), y se borra únicamente el excedente (`length - 50`), conservando siempre las 50 versiones más recientes. El guardado en sí no se veía afectado (el `add` iba antes del fallo), por lo que no hubo pérdida de datos: sólo errores reportados e historial sin límite.
 - **Tests de regresión nuevos** (`src/features/notes/notesStore.versions.test.js`): podado real a 50 conservando las más recientes por fecha, no podar al llegar exactamente al tope, podado incremental bajo escrituras sucesivas y aislamiento por nota. Verificado que con el código viejo los tests fallan (56/62 versiones) y con el fix pasan.
 
+### Mejorado
+
+- **Editor en 7 pestañas en UNA fila** (§2): orden definitivo **General → Etapas y preguntas → Opciones → Módulos → Campos → Planilla de registros → Estados**. Con ancho insuficiente la fila hace *scroll* horizontal en lugar de romper en dos líneas, sin reducir textos ni ocultar secciones. "Respuestas sugeridas" deja de ser pestaña: su edición pasa a **Opciones**. "Constructor visual" sale de la fila y "Vista previa/validación" pasa a **botón de la cabecera** (toggle con `aria-pressed`); cambiar de pestaña la cierra. Ninguna función se pierde.
+- **Constructor visual a pantalla completa** (§4): el botón **Constructor** de la cabecera abre un espacio dedicado (A herramientas / B lienzo / C panel de propiedades) en overlay a pantalla completa. **Volver al editor** no pierde cambios: el constructor edita el **mismo modelo** con guardado automático (§10), sin motor paralelo ni editor duplicado.
+- **Diagrama horizontal izquierda → derecha** (§5): el inicio queda a la izquierda, cada etapa con sus preguntas en columnas, las ramas corren en paralelo y los finales a la derecha.
+- **Auto-organización reescrita** (§6): columnas por profundidad con costes, orden topológico con control de ciclos y apilado sin solapes —antes podía dejar nodos encimados y flechas cruzadas—. Reescribe sólo las **posiciones**: las conexiones funcionales (etapas, preguntas, opciones) no se tocan.
+- **Enrutado de flechas sin cruces innecesarios**: arista dentro de la misma columna, salto de una o más columnas por un canal propio y avance corto con curva; la etiqueta se coloca en el segmento más largo de la ruta.
+- **Navegación** (§7): barra con **zoom visible** (`−` / `+` y porcentaje), botón **Ajustar** para encuadrar todo el diagrama, **centrar el nodo** desde su panel de propiedades, y rueda del ratón con zoom al puntero (Ctrl/⌘ dentro del editor; libre a pantalla completa). El piso de zoom baja a **12%** para poder encuadrar guiones largos.
+- **Nodos con información resumida** (§8): tipo, nombre, resumen, conexiones y validación en el tooltip del nodo; las etapas se distinguen con un tinte propio para leer la jerarquía de un vistazo. Se conservan crear, seleccionar, editar, conectar, desconectar, duplicar, eliminar y propiedades.
+- **Respuestas sugeridas organizadas dentro de Opciones** (§9): por opción aparece su texto con **detección de respuestas idénticas** en el guion (badge de duplicadas + aviso de unificación), las **objeciones** insertables como llaves y un **"Copiar respuesta de otra opción"** para reutilizar texto ya escrito. Comparación literal de texto: **sin IA** ni sugerencias automáticas.
+- **Persistencia sin rupturas** (§11): la estructura del guion no cambió, así que no hay migración ni cambio de formato. Las posiciones guardadas se conservan, los speeches previos siguen abriendo igual (auto-organización al abrir) y **no se modifican registros históricos** (casos, notas ni sus versiones).
+
 ### Calidad
 
 - **Bump a 1.11.6** en `src/core/version.js` (`APP_VERSION`), `package.json` y `package-lock.json`; CHANGELOG (×3 copias byte-idénticas) y README (×3) actualizados; `docsContent.js` regenerado.
+- **Tests nuevos del rediseño**: layout horizontal (8 en `grafoSpeech.test.js`: columnas, orden, ramas paralelas, ciclos e inmutabilidad), geometría de flechas (6 en `LienzoFlujo.test.js`) y pestañas/vista previa/respuestas sugeridas (5 en `InteractivosView.test.jsx`).
 
 ## [1.11.5] - El Asistente de llamadas crea el caso y su evento de calendario
 
